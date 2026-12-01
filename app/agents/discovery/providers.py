@@ -65,8 +65,9 @@ def _ts(value: Any) -> datetime | None:
 
 
 # --- Greenhouse ---------------------------------------------------------------
-def greenhouse_url(token: str) -> str:
-    return f"https://boards-api.greenhouse.io/v1/boards/{quote(token)}/jobs?content=true"
+def greenhouse_url(token: str, eu: bool = False) -> str:
+    host = "boards-api.eu.greenhouse.io" if eu else "boards-api.greenhouse.io"
+    return f"https://{host}/v1/boards/{quote(token)}/jobs?content=true"
 
 
 def parse_greenhouse(data: dict[str, Any]) -> list[RawPosting]:

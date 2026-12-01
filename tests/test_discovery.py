@@ -125,3 +125,17 @@ async def test_unsupported_and_failures_are_reported():
     down = await _company(store, "https://boards.greenhouse.io/down", "Down")
     r = await agent.discover(down.id)
     assert r.status == "failed" and (await store.get_company(down.id)).scan_status == "failed"
+
+
+async def test_greenhouse_eu_board(fixture):
+    store = InMemoryStore()
+    http = FakeHttp({greenhouse_url("ziina", eu=True): fixture("greenhouse.json")})
+    agent = DiscoveryAgent(store, http)
+    eu = await _company(store, "https://job-boards.eu.greenhouse.io/ziina", "Ziina")
+    assert (await agent.discover(eu.id)).total_open == 3
+    assert http.calls[0].startswith("https://boards-api.eu.")
+    # a non-EU link to an EU-only board still works via fallback
+    store2 = InMemoryStore()
+    agent2 = DiscoveryAgent(store2, http)
+    us = await _company(store2, "https://job-boards.greenhouse.io/ziina", "Ziina")
+    assert (await agent2.discover(us.id)).total_open == 3

@@ -51,7 +51,17 @@ class DiscoveryAgent:
     async def _fetch(self, ats: AtsInfo, careers_url: str) -> list[providers.RawPosting]:
         token = ats.board_token or ""
         if ats.vendor == "greenhouse":
-            return providers.parse_greenhouse(await self.http.get_json(providers.greenhouse_url(token)))
+            # Greenhouse runs separate US and EU instances; try the likely one first, then the other.
+            order = [True, False] if ".eu.greenhouse.io" in careers_url else [False, True]
+            last: HttpError | None = None
+            for eu in order:
+                try:
+                    return providers.parse_greenhouse(await self.http.get_json(providers.greenhouse_url(token, eu=eu)))
+                except HttpError as exc:
+                    last = exc
+                    if exc.status != 404:
+                        raise
+            raise last or HttpError(404, "Greenhouse board not found")
         if ats.vendor == "lever":
             eu = "eu.lever.co" in careers_url
             return providers.parse_lever(await self.http.get_json(providers.lever_url(token, eu=eu)))
