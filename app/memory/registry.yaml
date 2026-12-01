@@ -141,6 +141,13 @@
   durability: permanent
   description: "Degrees (degree, institution, year)"
 
+- key: education.certifications
+  memory_type: PROFILE_FACT
+  value_type: json
+  sensitivity: S0
+  durability: permanent
+  description: "Certifications (name, issuer, year, url)"
+
 - key: skills.core
   memory_type: PROFILE_FACT
   value_type: list_str

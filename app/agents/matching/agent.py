@@ -87,7 +87,6 @@ class MatchingAgent:
     async def match_jobs(self, user_id: str, job_ids: list[str]) -> list[Match]:
         prefs = await self.memory.get_preferences(user_id)
         skills = await self.memory.value(user_id, "skills.core") or []
-        profile_block = await self.memory.get_profile_block(user_id)
         sem = asyncio.Semaphore(self.settings.concurrency)
 
         async def one(job_id: str) -> Match | None:
@@ -104,6 +103,8 @@ class MatchingAgent:
                 m = Match(user_id=user_id, job_id=job.id, score=0, label="hidden",
                           filter_reasons=["Title and skills don't overlap with your targets"], status=keep_status)
             else:
+                profile_block = await self.memory.get_profile_block(
+                    user_id, focus=f"{job.title}\n{job.description[:MAX_DESCRIPTION_CHARS]}", focus_title=job.title)
                 async with sem:
                     try:
                         raw = await self.llm.json("job_matching", SYSTEM, self._prompt(profile_block, job))

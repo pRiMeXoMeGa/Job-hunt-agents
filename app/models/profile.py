@@ -26,6 +26,13 @@ class Project(BaseModel):
     url: str | None = None
 
 
+class Certification(BaseModel):
+    name: str
+    issuer: str | None = None
+    year: str | None = None
+    url: str | None = None
+
+
 class CandidateProfile(BaseModel):
     full_name: str | None = None
     email: str | None = None
@@ -39,6 +46,7 @@ class CandidateProfile(BaseModel):
     projects: list[Project] = Field(default_factory=list)
     notice_period_days: int | None = None  # only if the resume states availability
     education: list[Education] = Field(default_factory=list)
+    certifications: list[Certification] = Field(default_factory=list)
     skills: list[str] = Field(default_factory=list)
     languages: list[str] = Field(default_factory=list)
     linkedin_url: str | None = None

@@ -105,3 +105,96 @@ async def test_availability_projects_and_links_are_saved():
     missing = {s.key for s in await mm.missing_required(uid)}
     assert "links.linkedin" not in missing and "availability.notice_period_days" not in missing
     assert "Availability: immediately" in res.summary and "Projects: Travel AI" in res.summary
+
+
+ROLES = [{
+    "title": "Senior AI Engineer", "company": "Fractal", "start": "2024-06", "end": "present",
+    "highlights": [
+        "Architected a LangGraph multi-agent platform for demand forecasting",
+        "Built 5 MCP tool servers exposing 25+ tools",
+        "Designed an agentic evaluation framework with LLM-as-judge",
+        "Built LLM entity-extraction pipelines processing 10,000+ documents with OCR and Pydantic validation",
+        "Deployed hybrid-retrieval RAG on Pinecone over 500K chunks",
+        "Implemented PII guardrails and prompt-injection shielding",
+        "Led a team of 5 engineers building FastAPI and React services",
+    ],
+}]
+
+
+async def _seed(mm, uid):
+    from app.models.memory import CandidateMemory, Source, SourceKind
+    up = Source(kind=SourceKind.user_upload)
+    await mm.propose(uid, [
+        CandidateMemory(statement="roles", proposed_key="experience.history", value=ROLES),
+        CandidateMemory(statement="skills", proposed_key="skills.core", value=["React", "Kafka", "OCR", "Python", "Azure AI Document Intelligence"]),
+        CandidateMemory(statement="projects", proposed_key="experience.projects", value=[
+            {"name": "FlowSkill", "summary": "AI career coach", "tech": ["FastAPI"]},
+            {"name": "Talenfra", "summary": "CV screening engine", "tech": ["Next.js"]},
+            {"name": "Travel AI", "summary": "Multi-agent travel concierge", "tech": ["LangGraph"]},
+            {"name": "DocScan", "summary": "OCR document extraction app", "tech": ["Tesseract"]},
+        ]),
+        CandidateMemory(statement="certs", proposed_key="education.certifications", value=[
+            {"name": "Azure AI Engineer Associate", "issuer": "Microsoft", "year": "2024"}]),
+    ], up)
+
+
+async def test_all_bullets_saved_and_focused_block_picks_relevant_ones():
+    store = InMemoryStore()
+    mm = MemoryManager(store, FakeLLM())
+    uid = (await store.get_or_create_user("test", "1")).id
+    await _seed(mm, uid)
+    assert len((await mm.value(uid, "experience.history"))[0]["highlights"]) == 7  # nothing dropped
+
+    plain = await mm.get_profile_block(uid)
+    assert "LangGraph multi-agent platform" in plain and "entity-extraction" not in plain  # first 2 only
+
+    job = "Document AI Engineer\nBuild OCR and document extraction pipelines with Azure AI Document Intelligence and Python."
+    focused = await mm.get_profile_block(uid, focus=job, focus_title="Document AI Engineer")
+    assert "entity-extraction pipelines processing 10,000+ documents with OCR" in focused
+    assert focused.count("    • ") == 3  # still compact: 3 bullets per role
+    assert "Led a team of 5" not in focused
+    assert focused.index("DocScan") < focused.index("Projects:") + 40  # most relevant project first
+    assert "Skills: OCR, Python, Azure AI Document Intelligence" in focused or focused.split("Skills: ")[1].startswith(("OCR", "Azure"))
+    assert "Certifications: Azure AI Engineer Associate (Microsoft, 2024)" in focused
+
+
+async def test_matching_prompt_uses_job_specific_profile():
+    from app.agents.matching.agent import MatchingAgent
+    from app.models.jobs import JobLocation, JobPosting
+
+    store = InMemoryStore()
+    prompts = []
+
+    def scorer(system, user):
+        prompts.append(user)
+        return {"subscores": {}, "reasons": [], "gaps": []}
+
+    llm = FakeLLM({"job_matching": scorer})
+    mm = MemoryManager(store, llm)
+    uid = (await store.get_or_create_user("test", "1")).id
+    await _seed(mm, uid)
+    from app.models.memory import CandidateMemory, Source, SourceKind
+    await mm.propose(uid, [CandidateMemory(statement="t", proposed_key="prefs.target_titles", value=["AI Engineer"])],
+                     Source(kind=SourceKind.user_chat))
+    job = JobPosting(user_id=uid, company_id="c", company_name="Acme", vendor="greenhouse", ats_job_id="1", hash="h",
+                     content_hash="c", title="Security AI Engineer", location=JobLocation(raw=""),
+                     description="Own PII guardrails, prompt-injection defenses and LLM safety.", apply_url="https://x")
+    await store.insert_job(job)
+    await MatchingAgent(store, llm, mm).match_jobs(uid, [job.id])
+    assert "Implemented PII guardrails and prompt-injection shielding" in prompts[0]
+
+
+async def test_certifications_parsed_into_memory_and_summary():
+    def parse(system, user):
+        assert "certifications" in system and "EVERY bullet" in system
+        return {"full_name": "Aisha", "certifications": [{"name": "AWS Solutions Architect", "issuer": "Amazon", "year": "2023"}],
+                "roles": [{"title": "Engineer", "company": "X", "highlights": [f"Did thing {i}" for i in range(6)]}]}
+
+    store = InMemoryStore()
+    llm = FakeLLM({"resume_parsing": parse})
+    mm = MemoryManager(store, llm)
+    uid = (await store.get_or_create_user("test", "1")).id
+    res = await ProfileAgent(store, llm, mm).ingest_resume(uid, "cv.txt", BODY.encode())
+    assert (await mm.value(uid, "education.certifications"))[0]["name"] == "AWS Solutions Architect"
+    assert "Certifications: AWS Solutions Architect" in res.summary
+    assert "6 achievements saved" in res.summary

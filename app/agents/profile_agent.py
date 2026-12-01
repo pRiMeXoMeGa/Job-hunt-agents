@@ -27,7 +27,9 @@ Rules:
 - current_country as an ISO 3166-1 alpha-2 code if it is clear, else null.
 - total_years_experience: compute from role dates if not stated; null if unclear.
 - skills: concrete skills and technologies only (max 40), no soft-skill filler.
-- highlights: up to 4 short, factual achievements per role, copied or tightly paraphrased.
+- highlights: EVERY bullet/responsibility listed for the role (max 10), one per item, copied or tightly
+  paraphrased, keeping the numbers. Do not merge or drop bullets.
+- certifications: every certification or license with name, issuer, year and url (if linked).
 - headline: one line like "<most recent title>, <N> years in <domain>" based only on the resume.
 - Links: the resume text may end with "Links found in the file". Use them for linkedin_url,
   github_url (the profile page, not a repository) and portfolio_url (a personal website), and for
@@ -37,7 +39,8 @@ Rules:
   "available immediately" = 0, "30 days notice" = 30, "2 months notice" = 60); otherwise null.
 Return JSON with keys: full_name, email, phone, current_city, current_country, headline, summary,
 total_years_experience, notice_period_days, roles[{title, company, start, end, location, highlights[]}],
-projects[{name, summary, tech[], url}], education[{degree, institution, year}], skills[], languages[],
+projects[{name, summary, tech[], url}], education[{degree, institution, year}],
+certifications[{name, issuer, year, url}], skills[], languages[],
 linkedin_url, github_url, portfolio_url.
 """
 
@@ -160,6 +163,8 @@ def profile_to_candidates(p: CandidateProfile) -> list[CandidateMemory]:
         out.append(c("experience.history", [r.model_dump() for r in p.roles], f"{len(p.roles)} roles on resume"))
     if p.projects:
         out.append(c("experience.projects", [pr.model_dump() for pr in p.projects], f"{len(p.projects)} projects on resume"))
+    if p.certifications:
+        out.append(c("education.certifications", [x.model_dump() for x in p.certifications], f"{len(p.certifications)} certifications on resume"))
     if p.notice_period_days is not None and p.notice_period_days >= 0:
         label = "available immediately" if p.notice_period_days == 0 else f"{p.notice_period_days} days notice"
         out.append(c("availability.notice_period_days", p.notice_period_days, f"Resume says: {label}"))
@@ -202,6 +207,11 @@ def summarize(p: CandidateProfile) -> str:
         lines.append("• Projects: " + ", ".join(pr.name for pr in p.projects[:4]))
     if p.education:
         lines.append("• Education: " + "; ".join(f"{e.degree}, {e.institution}" for e in p.education[:2]))
+    if p.certifications:
+        lines.append("• Certifications: " + ", ".join(x.name for x in p.certifications[:5]) + ("…" if len(p.certifications) > 5 else ""))
+    total_bullets = sum(len(r.highlights) for r in p.roles)
+    if total_bullets:
+        lines.append(f"• {total_bullets} achievements saved across your roles")
     if p.notice_period_days is not None:
         lines.append("• Availability: " + ("immediately" if p.notice_period_days == 0 else f"{p.notice_period_days} days notice"))
     links = [x for x in [p.linkedin_url, p.github_url, p.portfolio_url] if x]

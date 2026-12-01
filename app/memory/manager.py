@@ -31,6 +31,7 @@ from . import policy
 from .extractor import extract
 from .normalize import normalize
 from .prefilter import prefilter
+from .relevance import order_by_relevance, top_relevant
 from .reconcile import Decision, decide_freeform, decide_keyed, similarity, SIMILAR
 from .registry import KeySpec, Registry
 
@@ -415,8 +416,11 @@ class MemoryManager:
                 prefs.soft.append(m.text)
         return prefs
 
-    async def get_profile_block(self, user_id: str) -> str:
-        """Compact profile for agent prompts. S2 values summarized, S3 never included."""
+    async def get_profile_block(self, user_id: str, *, focus: str | None = None, focus_title: str = "") -> str:
+        """Compact profile for agent prompts. S2 values summarized, S3 never included.
+
+        With ``focus`` (a job's text), each role shows the achievements most relevant to that
+        job, projects are ranked by relevance and matching skills are listed first."""
         facts = (await self.store.get_snapshot(user_id)).get("facts", {})
 
         def g(key: str) -> Any:
@@ -434,19 +438,33 @@ class MemoryManager:
         roles = g("experience.history") or []
         if roles:
             lines.append("Recent roles:")
-            for r in roles[:4]:
+            for r in roles[:5]:
                 span = f"{r.get('start') or '?'} – {r.get('end') or 'present'}"
                 lines.append(f"- {r.get('title')} at {r.get('company')} ({span})")
-                for h in (r.get("highlights") or [])[:2]:
+                bullets = [h for h in (r.get("highlights") or []) if isinstance(h, str)]
+                chosen = top_relevant(bullets, focus, focus_title, 3) if focus else bullets[:2]
+                for h in chosen:
                     lines.append(f"    • {h}")
         projects = g("experience.projects") or []
         if projects:
+            if focus:
+                texts = [f"{p.get('name')} {p.get('summary') or ''} {' '.join(p.get('tech') or [])}" for p in projects]
+                order = order_by_relevance(texts, focus, focus_title)
+                projects = [projects[texts.index(t)] for t in order]
             lines.append("Projects:")
             for pr in projects[:3]:
                 tech = f" [{', '.join((pr.get('tech') or [])[:6])}]" if pr.get("tech") else ""
                 lines.append(f"- {pr.get('name')}: {pr.get('summary') or ''}{tech}".rstrip())
-        if g("skills.core"):
-            lines.append("Skills: " + ", ".join(g("skills.core")[:30]))
+        skills = list(g("skills.core") or [])
+        if skills:
+            if focus:
+                skills = order_by_relevance(skills, focus, focus_title)
+            lines.append("Skills: " + ", ".join(skills[:30]))
+        certs = g("education.certifications") or []
+        if certs:
+            lines.append("Certifications: " + "; ".join(
+                f"{c.get('name')}" + (f" ({c.get('issuer')}" + (f", {c.get('year')}" if c.get("year") else "") + ")" if c.get("issuer") else "")
+                for c in certs[:8]))
         edu = g("education.history") or []
         if edu:
             lines.append("Education: " + "; ".join(f"{e.get('degree')} – {e.get('institution')}" for e in edu[:3]))
