@@ -10,6 +10,9 @@ WORKDIR /app
 
 COPY pyproject.toml README.md ./
 COPY app ./app
+# Playwright's bundled Node driver needs libatomic1, which the slim image lacks.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
 # The [browser] extra adds Playwright; then install headless Chromium and the system libraries it needs.
 RUN pip install --upgrade pip && pip install ".[browser]" \
     && python -m playwright install --with-deps --only-shell chromium \
