@@ -127,6 +127,13 @@
   durability: stable
   description: "List of past and current roles (title, company, start, end, highlights)"
 
+- key: experience.projects
+  memory_type: PROFILE_FACT
+  value_type: json
+  sensitivity: S0
+  durability: stable
+  description: "Personal or side projects (name, summary, tech, url)"
+
 - key: education.history
   memory_type: PROFILE_FACT
   value_type: json

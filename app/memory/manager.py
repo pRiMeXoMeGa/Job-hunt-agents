@@ -439,6 +439,12 @@ class MemoryManager:
                 lines.append(f"- {r.get('title')} at {r.get('company')} ({span})")
                 for h in (r.get("highlights") or [])[:2]:
                     lines.append(f"    • {h}")
+        projects = g("experience.projects") or []
+        if projects:
+            lines.append("Projects:")
+            for pr in projects[:3]:
+                tech = f" [{', '.join((pr.get('tech') or [])[:6])}]" if pr.get("tech") else ""
+                lines.append(f"- {pr.get('name')}: {pr.get('summary') or ''}{tech}".rstrip())
         if g("skills.core"):
             lines.append("Skills: " + ", ".join(g("skills.core")[:30]))
         edu = g("education.history") or []
