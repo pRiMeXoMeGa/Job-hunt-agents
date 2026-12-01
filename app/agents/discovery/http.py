@@ -4,11 +4,26 @@ from __future__ import annotations
 import asyncio
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Protocol
 
 USER_AGENT = "job-hunt-agents/0.1 (personal job search assistant; respectful polling)"
 MAX_BYTES = 8 * 1024 * 1024
+
+
+def _host(url: str) -> str:
+    return urllib.parse.urlsplit(url).netloc or url
+
+
+def _why(exc: BaseException) -> str:
+    reason = getattr(exc, "reason", exc)
+    text = str(reason)
+    if "Name or service not known" in text or "nodename nor servname" in text or "getaddrinfo" in text:
+        return "address not found"
+    if isinstance(reason, TimeoutError) or "timed out" in text:
+        return "timed out"
+    return text[:120]
 
 
 class HttpError(RuntimeError):
@@ -34,7 +49,7 @@ class UrllibHttp:
         except urllib.error.HTTPError as exc:
             raise HttpError(exc.code, f"HTTP {exc.code} for {url}") from exc
         except (urllib.error.URLError, TimeoutError) as exc:
-            raise HttpError(None, f"Could not reach {url}: {exc}") from exc
+            raise HttpError(None, f"could not reach {_host(url)} ({_why(exc)})") from exc
 
     async def get_text(self, url: str) -> str:
         if not url.startswith(("http://", "https://")):

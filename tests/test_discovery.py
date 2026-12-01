@@ -173,3 +173,19 @@ def test_structured_salary_from_lever_and_ashby(fixture):
     gh["jobs"][0]["content"] += "&lt;p&gt;Pay: AED 30,000 - 38,000 per month&lt;/p&gt;"
     assert parse_greenhouse(gh)[0].salary.display() == "AED 30,000–38,000 / month"
     assert parse_greenhouse(gh)[1].salary is None
+
+
+async def test_greenhouse_unreachable_eu_host_still_tries_us_and_reports_clearly(fixture):
+    # EU host can't be reached, but the board exists on the US instance.
+    store = InMemoryStore()
+    http = FakeHttp({greenhouse_url("guidde", eu=True): HttpError(None, "could not reach boards-api.eu.greenhouse.io (address not found)"),
+                     greenhouse_url("guidde"): fixture("greenhouse.json")})
+    c = await _company(store, "https://job-boards.eu.greenhouse.io/guidde", "Guidde")
+    assert (await DiscoveryAgent(store, http).discover(c.id)).total_open == 3
+
+    # US says 404 and EU can't be reached: say the board name wasn't found, not a raw network error.
+    store2 = InMemoryStore()
+    http2 = FakeHttp({greenhouse_url("fal", eu=True): HttpError(None, "could not reach boards-api.eu.greenhouse.io (address not found)")})
+    c2 = await _company(store2, "https://job-boards.greenhouse.io/fal", "fal")
+    r = await DiscoveryAgent(store2, http2).discover(c2.id)
+    assert r.status == "failed" and "No Greenhouse job board named 'fal'" in r.message

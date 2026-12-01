@@ -54,16 +54,18 @@ class DiscoveryAgent:
         token = ats.board_token or ""
         if ats.vendor == "greenhouse":
             # Greenhouse runs separate US and EU instances; try the likely one first, then the other.
+            # A failure on one instance (404, or the host can't be reached) never stops us trying the other.
             order = [True, False] if ".eu.greenhouse.io" in careers_url else [False, True]
-            last: HttpError | None = None
+            errors: list[HttpError] = []
             for eu in order:
                 try:
                     return providers.parse_greenhouse(await self.http.get_json(providers.greenhouse_url(token, eu=eu)))
                 except HttpError as exc:
-                    last = exc
-                    if exc.status != 404:
-                        raise
-            raise last or HttpError(404, "Greenhouse board not found")
+                    errors.append(exc)
+            if any(e.status == 404 for e in errors):
+                raise HttpError(404, f"No Greenhouse job board named '{token}' was found. "
+                                     "Open one of the company's job posts and send me that link instead.")
+            raise HttpError(None, "Greenhouse couldn't be reached: " + "; ".join(str(e) for e in errors))
         if ats.vendor == "lever":
             eu = "eu.lever.co" in careers_url
             return providers.parse_lever(await self.http.get_json(providers.lever_url(token, eu=eu)))

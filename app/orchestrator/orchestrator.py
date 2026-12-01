@@ -511,14 +511,18 @@ class Orchestrator:
         async with self._scan_locks[user.id]:
             all_pairs = []
             notes = []
-            skipped_old = 0
+            lines = []
+            days = self._max_age(user)
             all_matches = await self.store.list_matches(user.id, ("new", "notified", "skipped", "shortlisted"))
             scored = {m.job_id for m in all_matches}
             shown = {m.job_id for m in all_matches if m.label in ("strong", "good", "stretch")}  # keep their details
             for cid in company_ids:
-                result = await self.discovery.discover(cid, max_age_days=self._max_age(user), keep_full=shown)
+                company = await self.store.get_company(cid)
+                name = company.name if company else cid
+                result = await self.discovery.discover(cid, max_age_days=days, keep_full=shown)
                 if result.status != "ok":
                     notes.append(f"• {result.message}")
+                    lines.append(f"• {name}: couldn't read ⚠️")
                     continue
                 # New or edited jobs, plus stored jobs that were never scored (e.g. after widening /maxage).
                 candidates = list(dict.fromkeys(
@@ -526,29 +530,45 @@ class Orchestrator:
                     + [j.id for j in await self.store.list_jobs(cid, status="open") if j.id not in scored and not j.slim]
                 ))
                 candidates = [jid for jid in candidates if jid not in scored or jid in result.changed_job_ids]
-                job_ids, too_old = await self._recent_only(user, candidates)
-                skipped_old += too_old
-                if not job_ids:
-                    continue
-                matches = await self.matching.match_jobs(user.id, job_ids)
+                job_ids, _too_old = await self._recent_only(user, candidates)
+                matches = await self.matching.match_jobs(user.id, job_ids) if job_ids else []
+                good = 0
                 for m in matches:
                     if m.status == "new" and m.label in ("strong", "good", "stretch"):
                         job = await self.store.get_job(m.job_id)
                         if job:
                             all_pairs.append((job, m))
+                            good += 1
+                lines.append(self._summary_line(name, result.total_open, len(job_ids), matches, good, days))
             fresh_user = await self.store.get_user(user.id) or user
             said = False
             if all_pairs:
                 await self.concierge.digest(fresh_user, all_pairs)
                 said = True
-            elif notify_empty:
-                extra = f" ({skipped_old} roles older than {self._max_age(user)} days were skipped)" if skipped_old else ""
-                await self.concierge.send(fresh_user, OutboundMessage(text=f"🔎 Scan finished: no new matching roles this time.{extra}"))
+            if notify_empty or all_pairs:
+                head = "🔎 Scan finished" + ("" if all_pairs else ": no new matching roles this time") + "."
+                await self.concierge.send(fresh_user, OutboundMessage(text=head + "\n" + "\n".join(lines)))
                 said = True
             if notes:
                 await self.concierge.send(fresh_user, OutboundMessage(text="Some companies couldn't be read yet:\n" + "\n".join(notes)))
                 said = True
             return said
+
+    @staticmethod
+    def _summary_line(name: str, total: int, recent: int, matches: list, good: int, days: int) -> str:
+        if total == 0:
+            return f"• {name}: no open jobs"
+        part = f"• {name}: {total} open, {recent} new in last {days} day{'s' if days != 1 else ''}"
+        if recent == 0:
+            return part
+        filtered = sum(1 for m in matches if m.label == "filtered")
+        low = sum(1 for m in matches if m.label == "hidden")
+        why = []
+        if filtered:
+            why.append(f"{filtered} outside your filters")
+        if low:
+            why.append(f"{low} low fit")
+        return part + f" → {good} match{'es' if good != 1 else ''}" + (f" ({', '.join(why)})" if why else "")
 
     def _max_age(self, user: User) -> int:
         return int(user.get("max_job_age_days") or self.max_job_age_days)

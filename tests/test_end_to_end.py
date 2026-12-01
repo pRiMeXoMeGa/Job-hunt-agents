@@ -392,3 +392,27 @@ async def test_jobs_you_were_shown_keep_their_details_when_they_age():
     assert not s.store.jobs[shown.id].slim and s.store.jobs[shown.id].description  # Details still work
     assert s.store.jobs[unshown.id].slim and s.store.jobs[unshown.id].description == ""
     assert not [c for c in s.llm.calls if c[0] == "job_matching"]  # nothing re-scored
+
+
+async def test_scan_summary_lists_every_company():
+    import copy
+    from datetime import timedelta
+    from app.models.common import utcnow
+
+    data = copy.deepcopy(load_fixture("greenhouse.json"))
+    now = utcnow()
+    data["jobs"][0]["first_published"] = (now - timedelta(days=1)).isoformat()
+    for j in data["jobs"][1:]:
+        j["first_published"] = (now - timedelta(days=20)).isoformat()
+    old = copy.deepcopy(data)
+    for j in old["jobs"]:
+        j["first_published"] = (now - timedelta(days=20)).isoformat()
+    s = build_system({greenhouse_url("acme"): data, greenhouse_url("oldco"): old}, max_job_age_days=3)
+    s.llm.on("job_matching", match_scorer)
+    user = await s.store.get_or_create_user("test", "42")
+    await s.store.update_user(user.id, {"onboarding": "done"})
+    await s.orchestrator.handle(msg("Acme - https://boards.greenhouse.io/acme\nOldCo - https://boards.greenhouse.io/oldco"))
+    await s.orchestrator.wait_background()
+    summary = next(t for t in s.sender.texts() if t.startswith("🔎 Scan finished"))
+    assert "• Acme: 3 open, 1 new in last 3 days → 1 match" in summary
+    assert "• OldCo: 3 open, 0 new in last 3 days" in summary
