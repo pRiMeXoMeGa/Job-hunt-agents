@@ -14,7 +14,7 @@ flowchart LR
 | Phase | Scope | Exit criteria |
 |-------|-------|---------------|
 | **0 · Design** | These docs | You approve architecture, data flows, memory design |
-| **1 · Foundation + Memory** | Repo scaffold, docker compose, Telegram adapter, Orchestrator, LLM Gateway, Memory Manager (write + read paths, registry), Profile Agent, Discovery (ATS APIs), Matching, digests | Resume → profile in under 2 min. 10 companies scanned. Digest with reasons. Memory test-set targets met ([04 §11](04-memory-manager.md#11-how-well-measure-it-acceptance-criteria-for-the-build-phase)). |
+| **1 · Foundation + Memory** (built, in review: see [09](09-phase-1-notes.md)) | Repo scaffold, docker compose, Telegram adapter, Orchestrator, LLM Gateway, Memory Manager (write + read paths, registry), Profile Agent, Discovery (ATS APIs), Matching, digests | Resume → profile in under 2 min. 10 companies scanned. Digest with reasons. Memory test-set targets met ([04 §11](04-memory-manager.md#11-how-well-measure-it-acceptance-criteria-for-the-build-phase)). |
 | **2 · Apply (review)** | Prep Agent, `resolve_field`, pending-question loop, Applier for Greenhouse / Lever / Ashby, approval cards, evidence capture | 10 real applications submitted in review mode with zero wrong fields |
 | **3 · Coverage** | Browser crawl + LLM extraction for custom sites, generic form agent, Workday handoff flow, WhatsApp Cloud API adapter (+ Cloudflare Tunnel for its public webhook, since the bot runs on your computer) | 80 % of your target companies discoverable. WhatsApp parity with Telegram. |
 | **4 · Autonomy** | Auto mode + gates + caps, nightly consolidator, proposed preferences, answer-bank clustering, staleness re-confirmation | 2 weeks of auto mode with no incorrect submissions |

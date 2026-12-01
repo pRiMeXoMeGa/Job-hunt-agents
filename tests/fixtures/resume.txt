@@ -1,0 +1,23 @@
+AISHA KHAN
+Senior Data Engineer · Dubai, UAE · aisha.khan@example.com · +971 50 123 4567
+linkedin.com/in/aisha-khan-example
+
+SUMMARY
+Data engineer with 7 years of experience building batch and streaming data platforms in fintech and e-commerce.
+
+EXPERIENCE
+Senior Data Engineer, Example Pay (Dubai) — 2022-03 to present
+- Built a Kafka + Spark streaming pipeline processing 2B events per day
+- Cut warehouse costs 35% by moving to dbt + Iceberg
+
+Data Engineer, ShopFast (Bengaluru) — 2019-01 to 2022-02
+- Owned Airflow orchestration for 300+ daily jobs
+
+Data Analyst, Numbers Co (Bengaluru) — 2017-06 to 2018-12
+- SQL reporting and dashboards
+
+EDUCATION
+B.Tech Computer Science, National Institute of Technology, 2017
+
+SKILLS
+Python, SQL, Spark, Kafka, Airflow, dbt, AWS, Iceberg, Docker

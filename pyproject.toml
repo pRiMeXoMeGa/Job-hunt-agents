@@ -1,0 +1,38 @@
+[project]
+name = "job-hunt-agents"
+version = "0.1.0"
+description = "Chat-controlled multi-agent job search and application assistant"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.7",
+    "pyyaml>=6.0",
+    "pymongo>=4.13",              # includes the native async client (AsyncMongoClient)
+    "litellm>=1.50",              # one API for Claude / OpenAI / Gemini / ...
+    "python-telegram-bot>=21.0",
+    "pypdf>=4.0",
+    "python-docx>=1.1",
+    "beautifulsoup4>=4.12",
+    "cryptography>=42",
+    "tzdata",                     # time zones inside slim containers
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+jobhunt = "app.main:run"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.yaml"]

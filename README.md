@@ -2,7 +2,7 @@
 
 A chat-controlled, multi-agent system that finds roles matching your background on the careers pages of companies you choose, and applies to them on your behalf. A dedicated **Memory Manager** learns your details and preferences so it only asks you for things it doesn't know.
 
-> **Status: Phase 0 design, decisions recorded 1 Dec 2026.** Next: your go-ahead to start Phase 1 (foundation + Memory Manager).
+> **Status: Phase 1 built (foundation + Memory Manager), in review.** The bot reads your resume, learns your details, scans company job boards and sends matches on Telegram. Applying to jobs arrives in Phase 2.
 
 ## How it works (one paragraph)
 
@@ -25,6 +25,38 @@ flowchart LR
     MM <--> DB
 ```
 
+## Getting started (Phase 1)
+
+You need: Docker Desktop, a Telegram account, a free MongoDB Atlas account, and an API key from at least one AI provider (Anthropic, OpenAI or Google Gemini).
+
+1. **Create your bot.** In Telegram, message **@BotFather**, send `/newbot` and copy the token. Then message **@userinfobot** to get your numeric user id.
+2. **Create the database.** In MongoDB Atlas, create a free cluster, add a database user, and under *Network Access* allow your current IP address. Copy the connection string (`mongodb+srv://…`).
+3. **Configure.**
+   ```bash
+   git clone https://github.com/pRiMeXoMeGa/Job-hunt-agents.git && cd Job-hunt-agents
+   cp .env.example .env          # then fill in the values
+   docker compose build
+   docker compose run --rm bot python -m app.tools.genkey   # paste the output into MEMORY_ENCRYPTION_KEY
+   ```
+   Keep a copy of `MEMORY_ENCRYPTION_KEY` somewhere safe: without it, encrypted values (salary, visa…) can't be read.
+4. **Pick your AI models.** Edit `app/llm/config.yaml` so every task uses a model you have a key for. One provider is enough: for example, set every task to an Anthropic model if you only have `ANTHROPIC_API_KEY`.
+5. **Check, then start.**
+   ```bash
+   docker compose run --rm bot python -m app.main --check   # verifies config + database
+   docker compose up -d                                     # runs in the background
+   docker compose logs -f bot                               # watch what it's doing
+   ```
+6. **Say hi.** Open your bot in Telegram and send `/start`. Send your resume, answer a few questions, then send companies like `Careem - https://careers.careem.com`.
+
+**Phase 1 can read jobs from Greenhouse, Lever and Ashby job boards**, including when a company's own careers page embeds one. Other careers sites (Workday, custom pages) are listed as "arrives in Phase 3".
+
+### Running the tests
+
+```bash
+pip install -e ".[dev]" && pytest
+```
+The tests use stand-ins for the AI model, the database and the job sites, so they need no keys or network.
+
 ## Design documents
 
 | # | Document | What's inside |
@@ -37,6 +69,7 @@ flowchart LR
 | 06 | [Channels and Costs](docs/06-channels-and-costs.md) | Telegram vs WhatsApp vs Slack pricing, running cost estimate |
 | 07 | [Security and Guardrails](docs/07-security-and-guardrails.md) | Threat model, honesty rules, human-in-the-loop points |
 | 08 | [Roadmap](docs/08-roadmap.md) | Phases, exit criteria, proposed repo layout |
+| 09 | [Phase 1 Notes](docs/09-phase-1-notes.md) | What was built, deviations from the design, what still needs a live check |
 
 ## Proposed stack
 

@@ -1,0 +1,14 @@
+# Phase 1: one service. The database is MongoDB Atlas (cloud), so moving to
+# Oracle Cloud or managed containers later needs no data migration.
+#
+#   docker compose up -d --build     # start
+#   docker compose logs -f bot       # watch logs
+#   docker compose down              # stop
+services:
+  bot:
+    build: .
+    env_file: .env
+    restart: unless-stopped
+    # Only used when TELEGRAM_MODE=webhook (cloud hosting)
+    # ports:
+    #   - "8080:8080"

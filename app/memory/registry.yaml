@@ -1,0 +1,316 @@
+# Canonical memory keys. The registry, not the LLM, decides a key's type,
+# sensitivity and durability. See docs/04-memory-manager.md §4.
+#
+# value_type: str | int | float | bool | email | phone | url | country | money
+#             | list_str | list_enum | enum | json | date
+# memory_type: PROFILE_FACT | PREFERENCE | ANSWER
+# required: asked during onboarding if still missing
+# high_impact: a changed value must be confirmed by you before it replaces the old one
+
+- key: profile.legal_name
+  memory_type: PROFILE_FACT
+  value_type: str
+  sensitivity: S1
+  durability: permanent
+  required: true
+  high_impact: true
+  description: "Full legal name as it should appear on applications"
+  question: "What's your full legal name, exactly as it should appear on applications?"
+  aliases: [full name, legal name, name, name as in passport]
+
+- key: profile.headline
+  memory_type: PROFILE_FACT
+  value_type: str
+  sensitivity: S0
+  durability: stable
+  description: "One-line professional headline, e.g. \"Senior Data Engineer, 7 years in fintech\""
+
+- key: profile.summary
+  memory_type: PROFILE_FACT
+  value_type: str
+  sensitivity: S0
+  durability: stable
+  description: "Short professional summary"
+
+- key: contact.email
+  memory_type: PROFILE_FACT
+  value_type: email
+  sensitivity: S1
+  durability: stable
+  required: true
+  description: "Email address for applications"
+  question: "Which email address should I use on applications?"
+  aliases: [email, e-mail, email address]
+
+- key: contact.phone
+  memory_type: PROFILE_FACT
+  value_type: phone
+  sensitivity: S1
+  durability: stable
+  required: true
+  description: "Phone number with country code"
+  question: "Which phone number (with country code) should I put on applications?"
+  aliases: [phone, mobile, phone number, contact number]
+
+- key: location.current_city
+  memory_type: PROFILE_FACT
+  value_type: str
+  sensitivity: S1
+  durability: stable
+  required: true
+  description: "City where the candidate currently lives"
+  question: "Which city do you live in right now?"
+  aliases: [city, current location, location]
+
+- key: location.current_country
+  memory_type: PROFILE_FACT
+  value_type: country
+  sensitivity: S1
+  durability: stable
+  description: "Country where the candidate currently lives (ISO code)"
+  aliases: [country, country of residence]
+
+- key: personal.nationality
+  memory_type: PROFILE_FACT
+  value_type: country
+  sensitivity: S2
+  durability: permanent
+  description: "Nationality / citizenship"
+  aliases: [nationality, citizenship]
+
+- key: personal.date_of_birth
+  memory_type: PROFILE_FACT
+  value_type: date
+  sensitivity: S1
+  durability: permanent
+  description: "Date of birth (YYYY-MM-DD)"
+  aliases: [date of birth, dob, birth date]
+
+- key: links.linkedin
+  memory_type: PROFILE_FACT
+  value_type: url
+  sensitivity: S0
+  durability: stable
+  required: true
+  description: "LinkedIn profile URL"
+  question: "What's your LinkedIn profile URL?"
+  aliases: [linkedin, linkedin profile, linkedin url]
+
+- key: links.github
+  memory_type: PROFILE_FACT
+  value_type: url
+  sensitivity: S0
+  durability: stable
+  description: "GitHub profile URL"
+  aliases: [github]
+
+- key: links.portfolio
+  memory_type: PROFILE_FACT
+  value_type: url
+  sensitivity: S0
+  durability: stable
+  description: "Portfolio or personal website"
+  aliases: [website, portfolio, personal site]
+
+- key: experience.total_years
+  memory_type: PROFILE_FACT
+  value_type: float
+  sensitivity: S0
+  durability: stable
+  description: "Total years of professional experience"
+  aliases: [years of experience, total experience]
+
+- key: experience.history
+  memory_type: PROFILE_FACT
+  value_type: json
+  sensitivity: S0
+  durability: stable
+  description: "List of past and current roles (title, company, start, end, highlights)"
+
+- key: education.history
+  memory_type: PROFILE_FACT
+  value_type: json
+  sensitivity: S0
+  durability: permanent
+  description: "Degrees (degree, institution, year)"
+
+- key: skills.core
+  memory_type: PROFILE_FACT
+  value_type: list_str
+  sensitivity: S0
+  durability: stable
+  description: "Core professional skills and technologies"
+
+- key: skills.languages
+  memory_type: PROFILE_FACT
+  value_type: list_str
+  sensitivity: S0
+  durability: stable
+  description: "Spoken languages"
+  aliases: [languages, languages spoken]
+
+- key: work_auth.status
+  memory_type: PROFILE_FACT
+  value_type: enum
+  enum: [citizen, permanent_resident, resident_visa, work_visa, needs_sponsorship, not_authorized]
+  sensitivity: S2
+  durability: stable
+  required: true
+  high_impact: true
+  scope: country
+  reconfirm_after_days: 180
+  description: "Work authorization for a specific country (scope = country ISO code)"
+  question: "What's your work authorization? For example \"UAE residence visa, would need sponsorship for Saudi Arabia\"."
+  aliases: [work authorization, visa status, legally authorized to work, require sponsorship]
+
+- key: availability.notice_period_days
+  memory_type: PROFILE_FACT
+  value_type: int
+  sensitivity: S2
+  durability: stable
+  required: true
+  high_impact: true
+  reconfirm_after_days: 90
+  description: "Notice period in days (0 = available immediately)"
+  question: "What's your notice period?"
+  aliases: [notice period, availability, when can you start, earliest start date]
+
+- key: comp.expected_salary
+  memory_type: PROFILE_FACT
+  value_type: money
+  sensitivity: S2
+  durability: stable
+  required: true
+  high_impact: true
+  reconfirm_after_days: 90
+  description: "Expected salary (amount, currency, period month/year)"
+  question: "What's your expected salary? Include the currency and whether it's per month or per year."
+  aliases: [expected salary, salary expectation, desired compensation, expected ctc]
+
+- key: comp.current_salary
+  memory_type: PROFILE_FACT
+  value_type: money
+  sensitivity: S2
+  durability: stable
+  high_impact: true
+  reconfirm_after_days: 90
+  description: "Current salary (amount, currency, period)"
+  aliases: [current salary, current ctc, current compensation]
+
+- key: prefs.target_titles
+  memory_type: PREFERENCE
+  value_type: list_str
+  sensitivity: S0
+  durability: stable
+  required: true
+  description: "Job titles the candidate wants"
+  question: "Which job titles are you targeting? (comma-separated)"
+
+- key: prefs.target_locations
+  memory_type: PREFERENCE
+  value_type: list_str
+  sensitivity: S0
+  durability: stable
+  required: true
+  description: "Cities or countries the candidate wants to work in"
+  question: "Where do you want to work? List cities or countries, e.g. \"Dubai, Abu Dhabi, Remote\"."
+
+- key: prefs.work_mode
+  memory_type: PREFERENCE
+  value_type: list_enum
+  enum: [onsite, hybrid, remote]
+  sensitivity: S0
+  durability: stable
+  required: true
+  description: "Acceptable work modes"
+  question: "Which work modes are OK for you: onsite, hybrid, remote?"
+
+- key: prefs.seniority
+  memory_type: PREFERENCE
+  value_type: list_enum
+  enum: [intern, junior, mid, senior, lead, principal, manager, director, executive]
+  sensitivity: S0
+  durability: stable
+  description: "Acceptable seniority levels"
+
+- key: prefs.excluded_companies
+  memory_type: PREFERENCE
+  value_type: list_str
+  sensitivity: S0
+  durability: stable
+  description: "Companies never to apply to"
+
+- key: prefs.excluded_keywords
+  memory_type: PREFERENCE
+  value_type: list_str
+  sensitivity: S0
+  durability: stable
+  description: "Words in job titles that rule a role out, e.g. \"sales\""
+
+- key: prefs.excluded_locations
+  memory_type: PREFERENCE
+  value_type: list_str
+  sensitivity: S0
+  durability: stable
+  description: "Locations to avoid"
+
+- key: prefs.min_salary
+  memory_type: PREFERENCE
+  value_type: money
+  sensitivity: S2
+  durability: stable
+  description: "Minimum acceptable salary"
+
+- key: prefs.open_to_relocation
+  memory_type: PREFERENCE
+  value_type: bool
+  sensitivity: S1
+  durability: stable
+  description: "Whether the candidate would relocate"
+  aliases: [willing to relocate, open to relocation]
+
+- key: prefs.industries
+  memory_type: PREFERENCE
+  value_type: list_str
+  sensitivity: S0
+  durability: stable
+  description: "Preferred industries"
+
+- key: prefs.digest_hour
+  memory_type: PREFERENCE
+  value_type: int
+  sensitivity: S0
+  durability: stable
+  description: "Preferred local hour (0-23) to receive job digests"
+
+- key: eeo.gender
+  memory_type: PROFILE_FACT
+  value_type: str
+  sensitivity: S3
+  durability: permanent
+  description: "Gender (diversity questions). Only stored if the user explicitly asks."
+  default_policy: decline
+
+- key: eeo.ethnicity
+  memory_type: PROFILE_FACT
+  value_type: str
+  sensitivity: S3
+  durability: permanent
+  description: "Ethnicity (diversity questions). Only stored if the user explicitly asks."
+  default_policy: decline
+
+- key: eeo.disability
+  memory_type: PROFILE_FACT
+  value_type: str
+  sensitivity: S3
+  durability: permanent
+  description: "Disability status (diversity questions). Only stored if the user explicitly asks."
+  default_policy: decline
+
+- key: eeo.veteran
+  memory_type: PROFILE_FACT
+  value_type: str
+  sensitivity: S3
+  durability: permanent
+  description: "Veteran status (diversity questions). Only stored if the user explicitly asks."
+  default_policy: decline

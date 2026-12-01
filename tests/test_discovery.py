@@ -1,0 +1,127 @@
+import copy
+
+import pytest
+
+from app.agents.discovery.agent import DiscoveryAgent
+from app.agents.discovery.ats import detect, domain_of
+from app.agents.discovery.http import FakeHttp, HttpError
+from app.agents.discovery.providers import (
+    ashby_url, greenhouse_url, lever_url, parse_ashby, parse_greenhouse, parse_lever, split_location,
+)
+from app.db.memory_store import InMemoryStore
+from app.models.jobs import Company
+
+
+@pytest.mark.parametrize("url,vendor,token", [
+    ("https://boards.greenhouse.io/acme", "greenhouse", "acme"),
+    ("https://job-boards.greenhouse.io/acme/jobs/123", "greenhouse", "acme"),
+    ("https://boards.greenhouse.io/embed/job_board?for=acme", "greenhouse", "acme"),
+    ("https://jobs.lever.co/beta", "lever", "beta"),
+    ("https://jobs.eu.lever.co/beta/abc", "lever", "beta"),
+    ("https://jobs.ashbyhq.com/gamma", "ashby", "gamma"),
+    ("https://acme.wd3.myworkdayjobs.com/en-US/careers", "workday", "acme"),
+    ("https://apply.workable.com/delta/", "workable", "delta"),
+    ("https://careers.example.com", "unknown", None),
+])
+def test_detect_from_url(url, vendor, token):
+    ats = detect(url)
+    assert ats.vendor == vendor and ats.board_token == token
+
+
+def test_detect_embedded_board_in_html():
+    page = '<html><script src="https://boards.greenhouse.io/embed/job_board/js?for=careem"></script></html>'
+    assert detect(page).board_token == "careem"
+
+
+def test_domain_key_dedups_shared_ats_hosts():
+    assert domain_of("https://jobs.lever.co/beta") == "lever:beta"
+    assert domain_of("https://jobs.lever.co/other") == "lever:other"
+    assert domain_of("https://www.careem.com/careers/") == "careem.com"
+
+
+def test_parsers(fixture):
+    gh = parse_greenhouse(fixture("greenhouse.json"))
+    assert len(gh) == 3 and gh[0].title == "Senior Data Engineer"
+    assert "• Python and Spark" in gh[0].description and "&lt;" not in gh[0].description
+    lv = parse_lever(fixture("lever.json"))
+    assert lv[0].work_mode == "hybrid" and "4+ years Python" in lv[0].description and lv[0].country_hint == "AE"
+    ab = parse_ashby(fixture("ashby.json"))
+    assert [j.title for j in ab] == ["Staff Data Engineer"]  # unlisted job skipped
+    assert ab[0].work_mode == "onsite"
+
+
+@pytest.mark.parametrize("raw,hint,city,country", [
+    ("Dubai, United Arab Emirates", None, "Dubai", "AE"),
+    ("Abu Dhabi", "AE", "Abu Dhabi", "AE"),
+    ("London, United Kingdom", None, "London", "GB"),
+    ("Remote", None, None, None),
+    ("Remote - UAE", None, None, "AE"),
+])
+def test_split_location(raw, hint, city, country):
+    assert split_location(raw, hint) == (city, country)
+
+
+async def _company(store, url, name="Acme"):
+    c = Company(user_id="u1", name=name, careers_url=url, domain=domain_of(url), ats=detect(url))
+    await store.upsert_company(c)
+    return c
+
+
+async def test_discovery_new_changed_closed(fixture):
+    store = InMemoryStore()
+    data = fixture("greenhouse.json")
+    http = FakeHttp({greenhouse_url("acme"): data})
+    agent = DiscoveryAgent(store, http)
+    c = await _company(store, "https://boards.greenhouse.io/acme")
+
+    r1 = await agent.discover(c.id)
+    assert r1.status == "ok" and len(r1.new_job_ids) == 3 and r1.total_open == 3
+
+    r2 = await agent.discover(c.id)  # unchanged → nothing new
+    assert r2.new_job_ids == [] and r2.changed_job_ids == []
+
+    changed = copy.deepcopy(data)
+    changed["jobs"][0]["content"] += "&lt;p&gt;Now with Flink.&lt;/p&gt;"
+    del changed["jobs"][2]
+    http.routes[greenhouse_url("acme")] = changed
+    r3 = await agent.discover(c.id)
+    assert len(r3.changed_job_ids) == 1 and r3.closed == 1 and r3.total_open == 2
+    job = await store.get_job(r3.changed_job_ids[0])
+    assert "Flink" in job.description and job.location.country == "AE"
+
+
+async def test_discovery_finds_board_inside_custom_careers_page(fixture):
+    store = InMemoryStore()
+    http = FakeHttp({
+        "https://www.careem.com/careers": '<div><iframe src="https://boards.greenhouse.io/embed/job_board?for=careem"></iframe></div>',
+        greenhouse_url("careem"): fixture("greenhouse.json"),
+    })
+    c = await _company(store, "https://www.careem.com/careers", "Careem")
+    r = await DiscoveryAgent(store, http).discover(c.id)
+    assert r.status == "ok" and r.total_open == 3
+    assert (await store.get_company(c.id)).ats.vendor == "greenhouse"
+
+
+async def test_lever_and_ashby(fixture):
+    store = InMemoryStore()
+    http = FakeHttp({lever_url("beta"): fixture("lever.json"), ashby_url("gamma"): fixture("ashby.json")})
+    agent = DiscoveryAgent(store, http)
+    lv = await _company(store, "https://jobs.lever.co/beta", "Beta")
+    ab = await _company(store, "https://jobs.ashbyhq.com/gamma", "Gamma")
+    assert (await agent.discover(lv.id)).total_open == 2
+    assert (await agent.discover(ab.id)).total_open == 1
+
+
+async def test_unsupported_and_failures_are_reported():
+    store = InMemoryStore()
+    http = FakeHttp({"https://jobs.example.com": "<html>no board here</html>",
+                     greenhouse_url("down"): HttpError(503, "HTTP 503")})
+    agent = DiscoveryAgent(store, http)
+    wd = await _company(store, "https://acme.wd3.myworkdayjobs.com/careers", "WD")
+    r = await agent.discover(wd.id)
+    assert r.status == "unsupported" and "Phase 3" in r.message
+    custom = await _company(store, "https://jobs.example.com", "Custom")
+    assert (await agent.discover(custom.id)).status == "unsupported"
+    down = await _company(store, "https://boards.greenhouse.io/down", "Down")
+    r = await agent.discover(down.id)
+    assert r.status == "failed" and (await store.get_company(down.id)).scan_status == "failed"
