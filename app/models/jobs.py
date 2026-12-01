@@ -37,6 +37,28 @@ class JobLocation(BaseModel):
     country: str | None = None  # ISO 3166-1 alpha-2 when known
 
 
+class SalaryRange(BaseModel):
+    min: float | None = None
+    max: float | None = None
+    currency: str | None = None  # ISO code when known
+    period: str | None = None  # year | month | week | day | hour
+    text: str | None = None  # the employer's own wording, when no structured numbers exist
+
+    def display(self) -> str:
+        def fmt(v: float) -> str:
+            return f"{v:,.0f}" if v >= 100 else f"{v:,.2f}".rstrip("0").rstrip(".")
+        if self.min is None and self.max is None:
+            return (self.text or "").strip()
+        lo, hi = self.min, self.max
+        if lo is not None and hi is not None and lo != hi:
+            amount = f"{fmt(lo)}–{fmt(hi)}"
+        else:
+            amount = fmt(lo if lo is not None else hi)
+        cur = f"{self.currency} " if self.currency else ""
+        per = f" / {self.period}" if self.period else ""
+        return f"{cur}{amount}{per}"
+
+
 class JobPosting(BaseModel):
     id: str = Field(default_factory=lambda: new_id("job"))
     user_id: str
@@ -54,6 +76,7 @@ class JobPosting(BaseModel):
     description: str = ""
     apply_url: str
     posted_at: datetime | None = None
+    salary: SalaryRange | None = None
     first_seen_at: datetime = Field(default_factory=utcnow)
     last_seen_at: datetime = Field(default_factory=utcnow)
     status: Literal["open", "closed"] = "open"

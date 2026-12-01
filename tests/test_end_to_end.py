@@ -209,3 +209,26 @@ async def test_only_recent_roles_are_matched():
     assert (await s.store.get_user(user.id))["max_job_age_days"] == 7
     await s.orchestrator.handle(msg("/maxage"))
     assert "last 7 days" in s.sender.texts()[-1]
+
+
+def test_job_card_shows_posted_date_and_salary():
+    from datetime import timedelta
+    from app.agents.concierge import job_card, job_details, posted_label
+    from app.models.jobs import JobLocation, JobPosting, Match, SalaryRange
+
+    now = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
+    job = JobPosting(user_id="u", company_id="c", company_name="Ziina", vendor="greenhouse", ats_job_id="1", hash="h",
+                     content_hash="c", title="Senior Backend Engineer", location=JobLocation(raw="Dubai, UAE"),
+                     work_mode="hybrid", apply_url="https://x", posted_at=now - timedelta(days=2),
+                     salary=SalaryRange(min=25000, max=30000, currency="AED", period="month"))
+    m = Match(user_id="u", job_id=job.id, score=86, label="strong", reasons=["Python match"])
+    card = job_card(job, m, now).text
+    assert "🗓 Posted 2 days ago" in card and "💰 AED 25,000–30,000 / month" in card
+    assert "🗓 Posted 2 days ago" in job_details(job, m, now).text
+    no_info = job.model_copy(update={"salary": None, "posted_at": None})
+    card2 = job_card(no_info, m, now).text
+    assert "Posting date not given" in card2 and "💰" not in card2
+    assert posted_label(now - timedelta(hours=1), now) == "Posted today"
+    assert posted_label(datetime(2026, 11, 30, 21, 0, tzinfo=timezone.utc), now) == "Posted today"  # 01:00 Dubai, Dec 1
+    assert posted_label(now - timedelta(days=1), now) == "Posted yesterday"
+    assert posted_label(datetime(2026, 11, 20, 8, 0, tzinfo=timezone.utc), now) == "Posted on 20 Nov 2026"

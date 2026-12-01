@@ -266,7 +266,7 @@ class Orchestrator:
             await self._say(user, "I couldn't find that job any more.")
             return
         if kind == "det":
-            await self.concierge.reply(user, job_details(job, match))
+            await self.concierge.reply(user, job_details(job, match, tz=self.concierge.tz))
         elif kind == "apply":
             await self.store.update_match(match.id, {"status": "shortlisted"})
             await self.memory.record_event(user.id, f"Shortlisted {job.title} at {job.company_name}")

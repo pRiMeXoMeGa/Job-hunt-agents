@@ -139,3 +139,37 @@ async def test_greenhouse_eu_board(fixture):
     agent2 = DiscoveryAgent(store2, http)
     us = await _company(store2, "https://job-boards.greenhouse.io/ziina", "Ziina")
     assert (await agent2.discover(us.id)).total_open == 3
+
+
+@pytest.mark.parametrize("text,shown", [
+    ("Salary: AED 25,000 - 30,000 per month", "AED 25,000–30,000 / month"),
+    ("We pay $120k – $150k a year", "USD 120,000–150,000 / year"),
+    ("Range €85.000 to €95.000 annually", "EUR 85,000–95,000 / year"),
+    ("15,000-20,000 AED monthly", "AED 15,000–20,000 / month"),
+    ("Founded 2015 - 2020", None),
+    ("A $5 - 10 million fund", None),
+    ("Competitive salary", None),
+])
+def test_salary_from_text(text, shown):
+    from app.agents.discovery.providers import salary_from_text
+    r = salary_from_text(text)
+    assert (r.display() if r else None) == shown
+
+
+def test_structured_salary_from_lever_and_ashby(fixture):
+    lv = fixture("lever.json")
+    lv[0]["salaryRange"] = {"min": 300000, "max": 360000, "currency": "AED", "interval": "per-year-salary"}
+    lv[1]["salaryDescriptionPlain"] = "Competitive, based on experience"
+    a, b = parse_lever(lv)
+    assert a.salary.display() == "AED 300,000–360,000 / year"
+    assert b.salary.display() == "Competitive, based on experience"
+    ab = fixture("ashby.json")
+    ab["jobs"][0]["compensation"] = {"summaryComponents": [
+        {"compensationType": "EquityPercentage", "interval": "NONE", "currencyCode": None, "minValue": 0.1, "maxValue": 0.5},
+        {"compensationType": "Salary", "interval": "1 YEAR", "currencyCode": "USD", "minValue": 81000, "maxValue": 87000}]}
+    assert parse_ashby(ab)[0].salary.display() == "USD 81,000–87,000 / year"
+    assert ashby_url("gamma").endswith("?includeCompensation=true")
+    gh = fixture("greenhouse.json")
+    gh["jobs"][0]["content"] += "&lt;p&gt;Pay: AED 30,000 - 38,000 per month&lt;/p&gt;"
+    assert parse_greenhouse(gh)[0].salary.display() == "AED 30,000–38,000 / month"
+    assert parse_greenhouse(gh)[1].salary is None

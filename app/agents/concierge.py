@@ -30,10 +30,35 @@ def quiet_hours_end(now_utc: datetime, tz: str, end: int) -> datetime:
     return target.astimezone(now_utc.tzinfo)
 
 
-def job_card(job: JobPosting, match: Match) -> OutboundMessage:
+def posted_label(posted_at: datetime | None, now: datetime | None = None, tz: str = "Asia/Dubai") -> str:
+    """'Posted today' / 'yesterday' / '3 days ago' / 'on 21 Nov 2026', in the user's time zone."""
+    if posted_at is None:
+        return "Posting date not given"
+    zone = ZoneInfo(tz)
+    now = (now or utcnow()).astimezone(zone)
+    when = posted_at.astimezone(zone)
+    days = (now.date() - when.date()).days
+    if days <= 0:
+        return "Posted today"
+    if days == 1:
+        return "Posted yesterday"
+    if days < 7:
+        return f"Posted {days} days ago"
+    return f"Posted on {when.day} {when.strftime('%b %Y')}"
+
+
+def facts_lines(job: JobPosting, now: datetime | None = None, tz: str = "Asia/Dubai") -> list[str]:
+    lines = [f"🗓 {posted_label(job.posted_at, now, tz)}"]
+    if job.salary is not None and job.salary.display():
+        lines.append(f"💰 {job.salary.display()}")
+    return lines
+
+
+def job_card(job: JobPosting, match: Match, now: datetime | None = None, tz: str = "Asia/Dubai") -> OutboundMessage:
     where = job.location.raw or "Location not stated"
     mode = f" · {job.work_mode}" if job.work_mode != "unknown" else ""
     lines = [f"{LABEL_ICON.get(match.label, match.label)} · {match.score}/100", f"*{job.title}*", f"{job.company_name} · {where}{mode}"]
+    lines += facts_lines(job, now, tz)
     for r in match.reasons[:3]:
         lines.append(f"✓ {r}")
     for g in match.gaps[:2]:
@@ -48,13 +73,14 @@ def job_card(job: JobPosting, match: Match) -> OutboundMessage:
     )
 
 
-def job_details(job: JobPosting, match: Match) -> OutboundMessage:
+def job_details(job: JobPosting, match: Match, now: datetime | None = None, tz: str = "Asia/Dubai") -> OutboundMessage:
     desc = job.description.strip()
     if len(desc) > 900:
         desc = desc[:900].rsplit(" ", 1)[0] + "…"
     parts = [
         f"*{job.title}* at {job.company_name}",
         f"📍 {job.location.raw or 'not stated'} · {job.work_mode}" + (f" · {job.employment_type}" if job.employment_type else ""),
+        *facts_lines(job, now, tz),
         f"🔗 {job.apply_url}",
         f"Score {match.score}/100 ({match.label})",
     ]
@@ -119,7 +145,7 @@ class Concierge:
         await self.send(user, OutboundMessage(text=header), now=now)
         shown = pairs[: self.digest_max]
         for job, match in shown:
-            await self.send(user, job_card(job, match), now=now)
+            await self.send(user, job_card(job, match, now, self.tz), now=now)
             await self.store.update_match(match.id, {"status": "notified"})
         if len(pairs) > len(shown):
             for _, match in pairs[len(shown):]:

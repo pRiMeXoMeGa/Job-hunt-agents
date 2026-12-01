@@ -107,6 +107,7 @@ class DiscoveryAgent:
                 location=JobLocation(raw=r.location_raw, city=city, country=country),
                 work_mode=r.work_mode, employment_type=r.employment_type,
                 description=r.description, apply_url=r.apply_url, posted_at=r.posted_at,
+                salary=r.salary,
             )
             if existing is None:
                 job = JobPosting(
@@ -121,6 +122,7 @@ class DiscoveryAgent:
                 if existing.content_hash != content_hash or existing.status == "closed":
                     update.update({**fields, "content_hash": content_hash})
                     update["location"] = update["location"].model_dump()
+                    update["salary"] = r.salary.model_dump() if r.salary else None
                     result.changed_job_ids.append(existing.id)
                 await self.store.update_job(existing.id, update)
 

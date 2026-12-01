@@ -15,6 +15,7 @@ from urllib.parse import quote
 from bs4 import BeautifulSoup
 
 from app.memory.normalize import COUNTRIES
+from app.models.jobs import SalaryRange
 
 
 @dataclass
@@ -29,6 +30,7 @@ class RawPosting:
     apply_url: str
     posted_at: datetime | None
     country_hint: str | None = None
+    salary: SalaryRange | None = None
 
 
 def html_to_text(fragment: str) -> str:
@@ -64,6 +66,80 @@ def _ts(value: Any) -> datetime | None:
         return None
 
 
+# --- salary helpers ------------------------------------------------------------
+_PERIODS = [
+    ("year", r"per\s+(?:year|annum)|a\s+year|annual(?:ly)?|yearly|/\s*(?:yr|year)|p\.?a\.?"),
+    ("month", r"per\s+month|a\s+month|monthly|/\s*(?:mo|month)|p\.?m\.?"),
+    ("week", r"per\s+week|weekly|/\s*(?:wk|week)"),
+    ("day", r"per\s+day|daily|/\s*day"),
+    ("hour", r"per\s+hour|an\s+hour|hourly|/\s*(?:hr|hour)"),
+]
+_SYMBOLS = {"$": "USD", "€": "EUR", "£": "GBP", "₹": "INR"}
+_CODES = "AED|USD|EUR|GBP|SAR|QAR|KWD|BHD|OMR|INR|CAD|AUD|CHF|SGD|PKR|EGP|SEK|NOK|DKK|PLN"
+_CUR = rf"(?:{_CODES}|[$€£₹])"
+_NUM = r"\d{1,3}(?:[,.\s]\d{3})*(?:\.\d+)?\s*[kKmM]?"
+_RANGE = re.compile(
+    rf"(?P<c1>{_CUR})\s?(?P<a>{_NUM})\s*(?:-|–|—|to)\s*(?P<c2>{_CUR})?\s?(?P<b>{_NUM})(?:\s*(?P<c3>{_CODES}))?"
+    rf"|(?P<a2>{_NUM})\s*(?:-|–|—|to)\s*(?P<b2>{_NUM})\s*(?P<c4>{_CODES})",
+    re.I,
+)
+
+
+def _amount(s: str) -> float:
+    s = s.strip().replace(" ", "")
+    mult = 1.0
+    if s[-1:] in "kK":
+        mult, s = 1_000.0, s[:-1]
+    elif s[-1:] in "mM":
+        mult, s = 1_000_000.0, s[:-1]
+    if re.fullmatch(r"\d{1,3}(\.\d{3})+", s):  # 85.000 (European thousands)
+        s = s.replace(".", "")
+    return float(s.replace(",", "")) * mult
+
+
+def _currency(token: str | None) -> str | None:
+    if not token:
+        return None
+    return _SYMBOLS.get(token, token.upper())
+
+
+def period_from(text: str | None) -> str | None:
+    if not text:
+        return None
+    low = text.lower()
+    for name, pattern in _PERIODS:
+        if re.search(pattern, low):
+            return name
+    if "1 year" in low or "year" in low:
+        return "year"
+    if "month" in low:
+        return "month"
+    if "hour" in low:
+        return "hour"
+    return None
+
+
+def salary_from_text(text: str) -> SalaryRange | None:
+    """Find an explicit pay range like 'AED 25,000 - 30,000 per month' or '$120k–$150k'. Ranges only."""
+    for m in _RANGE.finditer(text or ""):
+        try:
+            if m.group("a") is not None:
+                lo, hi = _amount(m.group("a")), _amount(m.group("b"))
+                cur = _currency(m.group("c1") or m.group("c2") or m.group("c3"))
+            else:
+                lo, hi = _amount(m.group("a2")), _amount(m.group("b2"))
+                cur = _currency(m.group("c4"))
+        except ValueError:
+            continue
+        if lo <= 0 or hi < lo or hi > 50 * lo:
+            continue
+        period = period_from(text[m.end(): m.end() + 40])
+        if lo < 100 and period not in ("hour", "day"):
+            continue  # "$5 - 10" is not a salary
+        return SalaryRange(min=lo, max=hi, currency=cur, period=period)
+    return None
+
+
 # --- Greenhouse ---------------------------------------------------------------
 def greenhouse_url(token: str, eu: bool = False) -> str:
     host = "boards-api.eu.greenhouse.io" if eu else "boards-api.greenhouse.io"
@@ -81,6 +157,7 @@ def parse_greenhouse(data: dict[str, Any]) -> list[RawPosting]:
             employment_type=None, description=html_to_text(j.get("content", "")),
             apply_url=j.get("absolute_url", ""), posted_at=_ts(j.get("first_published") or j.get("updated_at")),
         ))
+        out[-1].salary = salary_from_text(out[-1].description)
     return out
 
 
@@ -107,12 +184,36 @@ def parse_lever(data: list[dict[str, Any]]) -> list[RawPosting]:
             apply_url=j.get("hostedUrl") or j.get("applyUrl") or "", posted_at=_ts(j.get("createdAt")),
             country_hint=j.get("country"),
         ))
+        out[-1].salary = _lever_salary(j) or salary_from_text(out[-1].description)
     return out
+
+
+def _lever_salary(j: dict[str, Any]) -> SalaryRange | None:
+    r = j.get("salaryRange") or {}
+    lo, hi = r.get("min"), r.get("max")
+    if isinstance(lo, (int, float)) or isinstance(hi, (int, float)):
+        return SalaryRange(min=lo, max=hi, currency=(r.get("currency") or None), period=period_from(r.get("interval")))
+    note = (j.get("salaryDescriptionPlain") or "").strip()
+    if note:
+        return salary_from_text(note) or SalaryRange(text=note[:120])
+    return None
 
 
 # --- Ashby --------------------------------------------------------------------
 def ashby_url(token: str) -> str:
-    return f"https://api.ashbyhq.com/posting-api/job-board/{quote(token)}"
+    return f"https://api.ashbyhq.com/posting-api/job-board/{quote(token)}?includeCompensation=true"
+
+
+def _ashby_salary(j: dict[str, Any]) -> SalaryRange | None:
+    comp = j.get("compensation") or {}
+    for c in comp.get("summaryComponents") or []:
+        if (c.get("compensationType") or "").lower() == "salary" and (c.get("minValue") is not None or c.get("maxValue") is not None):
+            return SalaryRange(min=c.get("minValue"), max=c.get("maxValue"),
+                               currency=c.get("currencyCode"), period=period_from(c.get("interval")))
+    summary = comp.get("scrapeableCompensationSalarySummary") or comp.get("compensationTierSummary")
+    if summary:
+        return salary_from_text(summary) or SalaryRange(text=str(summary)[:120])
+    return None
 
 
 def parse_ashby(data: dict[str, Any]) -> list[RawPosting]:
@@ -135,6 +236,7 @@ def parse_ashby(data: dict[str, Any]) -> list[RawPosting]:
             apply_url=j.get("applyUrl") or url, posted_at=_ts(j.get("publishedAt")),
             country_hint=addr.get("addressCountry"),
         ))
+        out[-1].salary = _ashby_salary(j) or salary_from_text(out[-1].description)
     return out
 
 
