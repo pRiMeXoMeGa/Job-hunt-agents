@@ -169,7 +169,7 @@ llm:
 
 ## 5. Deployment: your own computer
 
-Decision (1 Dec 2026): run everything on your own computer with Docker Compose.
+Decision (1 Dec 2026): **start** on your own computer with Docker Compose, then **move later** to managed containers or Oracle Cloud Free Tier (see §5.1). Everything is built so that move needs no code or data migration.
 
 ```mermaid
 flowchart LR
@@ -198,7 +198,46 @@ flowchart LR
 * **Browser:** Chromium runs inside the worker container. A "show browser" debug setting can run it visibly so you can watch the agent fill forms.
 * **Secrets:** a `.env` file (never committed) for API keys. ATS logins are stored in the encrypted vault collection.
 * **WhatsApp later (Phase 3):** WhatsApp needs a public webhook. At that point add a free Cloudflare Tunnel (or ngrok) container, or move to a small cloud VM ($5–15 a month). The code doesn't change.
-* **Moving to a server later:** same `docker compose up` on any VM.
+* **Moving to a server later:** same `docker compose up` on any VM. See §5.1.
+
+### 5.1 Later: moving to the cloud
+
+```mermaid
+flowchart LR
+    S1["Stage 1 - now<br/>Your computer<br/>Docker Compose, Telegram polling"] --> S2{"Stage 2 - later"}
+    S2 --> OCI["Oracle Cloud Free Tier<br/>Ampere A1 ARM VM<br/>same Docker Compose"]
+    S2 --> MC["Managed containers<br/>api + worker as services<br/>managed Redis"]
+    ATLAS[("MongoDB Atlas<br/>same database in every stage")]
+    S1 --- ATLAS
+    OCI --- ATLAS
+    MC --- ATLAS
+```
+
+**Portability rules (applied from Phase 1, so moving is a redeploy, not a rewrite):**
+
+| Rule | Why |
+|------|-----|
+| Use **MongoDB Atlas free tier from day one**, not a local database | The data never has to move. You point the new host at the same connection string. |
+| Store files (resumes, screenshots) in **GridFS**, not the local disk | Containers on managed platforms lose their disk on redeploy |
+| All settings come from **environment variables** (`.env` locally, platform secrets in the cloud) | Same image runs everywhere |
+| Build **multi-architecture Docker images (amd64 + arm64)** | Oracle's free VMs are ARM (Ampere). Playwright's Chromium supports Linux arm64. |
+| Telegram adapter supports **both long polling and webhook**, chosen by `TELEGRAM_MODE=polling or webhook` | Polling on your computer. Webhook in the cloud, where there's a public HTTPS address. |
+| `api` and `worker` are separate services and stateless | Matches how managed platforms run web services and background workers |
+
+**Option A: Oracle Cloud Free Tier**
+* As of the Aug 2026 change, the Always Free ARM allowance is **2 OCPUs and 12 GB RAM** (previously 4 and 24). That's still plenty: one VM runs api + worker + Chromium + Redis.
+* Runs the exact same `docker compose` file. It has a public IP, so WhatsApp webhooks work without a tunnel.
+* Risks: Oracle can reclaim Always Free VMs it considers idle (very low CPU, network and memory use). Free ARM capacity is sometimes unavailable in busy regions. Oracle has changed the free limits before with little notice. Keep the setup reproducible (one script) so you can redeploy quickly.
+
+**Option B: Managed containers**
+* Run `api` (web service) and `worker` (background worker) as two services, plus the platform's managed Redis.
+* Check before choosing a platform:
+  * It allows **always-on** services (not ones that sleep when idle), because the scheduler and Telegram must stay up.
+  * The worker gets at least **2 GB RAM** for Chromium.
+  * Long-running background workers are supported.
+* Usually a small monthly cost rather than free, but the least maintenance.
+
+**Migration checklist (Stage 1 → 2):** build the multi-arch image → set environment secrets on the new host → switch `TELEGRAM_MODE` to `webhook` (or keep polling) → allowlist the new host's IP in Atlas → stop the local stack → start the cloud stack. No data migration is needed.
 
 ## 6. Key design decisions (decided 1 Dec 2026)
 

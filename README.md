@@ -51,4 +51,4 @@ Python 3.12 · FastAPI · LangGraph · LiteLLM (Claude / OpenAI / Gemini, per ta
 | 3 | Diversity (EEO) questions | Choose **"Prefer not to say"**. Ask only if the form has no decline option. |
 | 4 | Cover notes | **Only when the form asks for one** |
 | 5 | Re-scan frequency | **Every 24 hours** per company |
-| 6 | Hosting | **Your own computer** via Docker Compose. Telegram long polling, so no public URL is needed. See [01 §5](docs/01-system-architecture.md#5-deployment-your-own-computer). |
+| 6 | Hosting | **Start on your own computer** (Docker Compose, Telegram long polling, no public URL). **Later move to managed containers or Oracle Cloud Free Tier.** Built portable from day one. See [01 §5](docs/01-system-architecture.md#5-deployment-your-own-computer). |

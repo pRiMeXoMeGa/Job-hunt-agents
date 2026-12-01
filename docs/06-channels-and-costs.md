@@ -26,7 +26,7 @@
 | LLM usage | $10–30 | Driven by matching + applying. Cheap models for extraction and routing. A hard monthly budget cap in the gateway. |
 | Embeddings | < $1 | Jobs + memories |
 | MongoDB Atlas | $0 (free tier) → paid dedicated tier later | Free tier is fine to start. Check current Atlas pricing and Vector Search limits before launch. |
-| Hosting | $0 (your own computer) | A VM would cost $5–15 later if you want it online 24/7 |
+| Hosting | $0 now (your own computer) | Later: Oracle Cloud Free Tier ($0, ARM 2 OCPU / 12 GB) or managed containers (small monthly fee, depends on platform) |
 | Redis | $0 (in the compose stack) | |
 | Tracing (Langfuse self-host or cloud free tier) | $0 | |
 | **Total (start)** | **≈ $10–30** (mostly LLM usage) | |
