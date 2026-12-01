@@ -45,6 +45,7 @@ class Settings(BaseModel):
     quiet_hours_start: int = 22
     quiet_hours_end: int = 8
     rescan_hours: int = 24
+    max_job_age_days: int = 3
     match_show_threshold: int = 65
     show_stretch_matches: bool = False
     digest_max_items: int = 8
@@ -71,6 +72,7 @@ class Settings(BaseModel):
             quiet_hours_start=int(env.get("QUIET_HOURS_START", 22)),
             quiet_hours_end=int(env.get("QUIET_HOURS_END", 8)),
             rescan_hours=int(env.get("RESCAN_HOURS", 24)),
+            max_job_age_days=int(env.get("MAX_JOB_AGE_DAYS", 3)),
             match_show_threshold=int(env.get("MATCH_SHOW_THRESHOLD", 65)),
             show_stretch_matches=env.get("SHOW_STRETCH_MATCHES", "false").lower() == "true",
             digest_max_items=int(env.get("DIGEST_MAX_ITEMS", 8)),

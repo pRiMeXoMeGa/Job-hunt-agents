@@ -40,6 +40,7 @@ def build(settings: Settings, sender) -> tuple[MongoStore, Orchestrator, Concier
         DiscoveryAgent(store, UrllibHttp()),
         MatchingAgent(store, llm, memory, MatchSettings(settings.match_show_threshold, settings.show_stretch_matches)),
         rescan_hours=settings.rescan_hours,
+        max_job_age_days=settings.max_job_age_days,
     )
     return store, orchestrator, concierge
 

@@ -60,7 +60,8 @@ class System:
     extractor: RuleExtractor
 
 
-def build_system(http_routes: dict[str, Any] | None = None, *, quiet_start: int = 0, quiet_end: int = 0) -> System:
+def build_system(http_routes: dict[str, Any] | None = None, *, quiet_start: int = 0, quiet_end: int = 0,
+                 max_job_age_days: int = 3650) -> System:
     store = InMemoryStore()
     extractor = RuleExtractor()
     llm = FakeLLM({"memory_extraction": extractor})
@@ -73,5 +74,6 @@ def build_system(http_routes: dict[str, Any] | None = None, *, quiet_start: int 
         ProfileAgent(store, llm, memory),
         DiscoveryAgent(store, http),
         MatchingAgent(store, llm, memory),
+        max_job_age_days=max_job_age_days,
     )
     return System(store, llm, memory, sender, concierge, http, orch, extractor)

@@ -182,3 +182,30 @@ async def test_budget_limit_is_reported_not_swallowed():
     await s.orchestrator.handle(msg("/start"))
     await s.orchestrator.handle(msg("my notice period is 30 days"))
     assert "budget" in s.sender.texts()[-1]
+
+
+async def test_only_recent_roles_are_matched():
+    import copy
+    from datetime import timedelta
+    from app.models.common import utcnow
+
+    data = copy.deepcopy(load_fixture("greenhouse.json"))
+    now = utcnow()
+    data["jobs"][0]["first_published"] = (now - timedelta(days=1)).isoformat()   # Senior Data Engineer: fresh
+    data["jobs"][1]["first_published"] = (now - timedelta(days=10)).isoformat()  # old
+    data["jobs"][2]["first_published"] = (now - timedelta(days=30)).isoformat()  # old
+    s = build_system({greenhouse_url("acme"): data}, max_job_age_days=3)
+    s.llm.on("job_matching", match_scorer)
+    user = await s.store.get_or_create_user("test", "42")
+    await s.store.update_user(user.id, {"onboarding": "done"})
+    await s.orchestrator.handle(msg("Acme - https://boards.greenhouse.io/acme"))
+    await s.orchestrator.wait_background()
+    scored = [c for c in s.llm.calls if c[0] == "job_matching"]
+    assert len(scored) == 1 and "Senior Data Engineer" in scored[0][2]  # old roles never reached the AI
+
+    s.sender.clear()
+    await s.orchestrator.handle(msg("/maxage 7"))
+    assert "last 7 days" in s.sender.texts()[-1]
+    assert (await s.store.get_user(user.id))["max_job_age_days"] == 7
+    await s.orchestrator.handle(msg("/maxage"))
+    assert "last 7 days" in s.sender.texts()[-1]

@@ -37,7 +37,7 @@ HELP = """Here's what I can do:
 📄 Send your resume (PDF/DOCX) and I'll build your profile.
 🏢 Send companies, one per line: Careem - https://careers.careem.com
    (or /add followed by the list)
-🎯 I scan each company every 24 h and send you roles that fit.
+🎯 I scan each company every 24 h and send you new roles (posted in the last few days) that fit.
 
 Commands
 /profile: what I know about your background
@@ -48,6 +48,7 @@ Commands
 /companies: tracked companies · /remove <name>
 /scan: re-scan all companies now
 /matches: recent matches · /shortlist: roles you marked Apply
+/maxage 3: only show roles posted in the last 3 days
 /pause · /resume: stop or restart scanning and notifications
 /help: this message
 
@@ -76,6 +77,7 @@ class Orchestrator:
         matching: MatchingAgent,
         *,
         rescan_hours: int = 24,
+        max_job_age_days: int = 3,
     ) -> None:
         self.store = store
         self.memory = memory
@@ -84,6 +86,7 @@ class Orchestrator:
         self.discovery = discovery
         self.matching = matching
         self.rescan_hours = rescan_hours
+        self.max_job_age_days = max_job_age_days
         self.turns = Turns()
         self._background: set[asyncio.Task] = set()
         self._scan_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -327,6 +330,14 @@ class Orchestrator:
         elif cmd == "/resume":
             await self.store.update_user(user.id, {"paused": False})
             await self._say(user, "▶️ Resumed.")
+        elif cmd == "/maxage":
+            if arg.isdigit() and 1 <= int(arg) <= 60:
+                await self.store.update_user(user.id, {"max_job_age_days": int(arg)})
+                await self._say(user, f"✅ I'll only show roles posted in the last {int(arg)} days. "
+                                      "Roles I already skipped as too old won't come back; send /scan to check again.")
+            else:
+                await self._say(user, f"Right now I only show roles posted in the last {self._max_age(user)} days. "
+                                      "Change it with e.g. /maxage 7 (1–60 days).")
         elif cmd == "/mode":
             await self._say(user, "Review mode is the only mode for now: applying arrives in Phase 2 and auto mode in Phase 4.")
         else:
@@ -406,12 +417,14 @@ class Orchestrator:
         async with self._scan_locks[user.id]:
             all_pairs = []
             notes = []
+            skipped_old = 0
             for cid in company_ids:
                 result = await self.discovery.discover(cid)
                 if result.status != "ok":
                     notes.append(f"• {result.message}")
                     continue
-                job_ids = result.new_job_ids + result.changed_job_ids
+                job_ids, too_old = await self._recent_only(user, result.new_job_ids + result.changed_job_ids)
+                skipped_old += too_old
                 if not job_ids:
                     continue
                 matches = await self.matching.match_jobs(user.id, job_ids)
@@ -424,9 +437,27 @@ class Orchestrator:
             if all_pairs:
                 await self.concierge.digest(fresh_user, all_pairs)
             elif notify_empty:
-                await self.concierge.send(fresh_user, OutboundMessage(text="🔎 Scan finished: no new matching roles this time."))
+                extra = f" ({skipped_old} roles older than {self._max_age(user)} days were skipped)" if skipped_old else ""
+                await self.concierge.send(fresh_user, OutboundMessage(text=f"🔎 Scan finished: no new matching roles this time.{extra}"))
             if notes:
                 await self.concierge.send(fresh_user, OutboundMessage(text="Some companies couldn't be read yet:\n" + "\n".join(notes)))
+
+    def _max_age(self, user: User) -> int:
+        return int(user.get("max_job_age_days") or self.max_job_age_days)
+
+    async def _recent_only(self, user: User, job_ids: list[str]) -> tuple[list[str], int]:
+        """Keep jobs posted within the last N days. Jobs without a posting date are kept."""
+        cutoff = utcnow() - timedelta(days=self._max_age(user))
+        keep, too_old = [], 0
+        for jid in job_ids:
+            job = await self.store.get_job(jid)
+            if job is None:
+                continue
+            if job.posted_at is not None and job.posted_at < cutoff:
+                too_old += 1
+                continue
+            keep.append(jid)
+        return keep, too_old
 
     async def due_scans(self) -> None:
         """Called by the scheduler: re-scan companies whose last scan is older than rescan_hours."""
