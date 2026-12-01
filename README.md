@@ -2,7 +2,7 @@
 
 A chat-controlled, multi-agent system that finds roles matching your background on the careers pages of companies you choose, and applies to them on your behalf. A dedicated **Memory Manager** learns your details and preferences so it only asks you for things it doesn't know.
 
-> **Status: Phase 0, design review.** No code yet. Development starts after the designs below are approved.
+> **Status: Phase 0 design, decisions recorded 1 Dec 2026.** Next: your go-ahead to start Phase 1 (foundation + Memory Manager).
 
 ## How it works (one paragraph)
 
@@ -42,11 +42,13 @@ flowchart LR
 
 Python 3.12 · FastAPI · LangGraph · LiteLLM (Claude / OpenAI / Gemini, per task) · MongoDB Atlas + Vector Search · Redis + Arq · Playwright (+ browser-use fallback) · Docker Compose · Langfuse
 
-## Open questions for review
+## Decisions (decided 1 Dec 2026)
 
-1. **Channel:** OK to start with Telegram and add WhatsApp (Meta Cloud API) in Phase 3?
-2. **Auto-mode gates:** defaults are score ≥ 80, at most 10 applications a day, at most 2 per company per 30 days. Change any of these?
-3. **EEO / diversity questions:** default to "Prefer not to say"?
-4. **Cover notes:** generate only when the form asks for one, or for every application?
-5. **Re-scan frequency:** every 24 h per company?
-6. **Hosting:** a small VM you own, or a managed container platform?
+| # | Topic | Decision |
+|---|-------|----------|
+| 1 | Channel | **Telegram first.** WhatsApp (Meta Cloud API) added in Phase 3. |
+| 2 | Auto-mode gates | Match score **≥ 80**, at most **10 applications a day**, at most **2 per company per 30 days** |
+| 3 | Diversity (EEO) questions | Choose **"Prefer not to say"**. Ask only if the form has no decline option. |
+| 4 | Cover notes | **Only when the form asks for one** |
+| 5 | Re-scan frequency | **Every 24 hours** per company |
+| 6 | Hosting | **Your own computer** via Docker Compose. Telegram long polling, so no public URL is needed. See [01 §5](docs/01-system-architecture.md#5-deployment-your-own-computer). |

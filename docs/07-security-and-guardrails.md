@@ -1,6 +1,6 @@
 # 07 · Security, Privacy and Guardrails
 
-> Status: **Draft for review**
+> Status: **Decisions recorded 1 Dec 2026**
 
 ## 1. Threat model (what can go wrong)
 

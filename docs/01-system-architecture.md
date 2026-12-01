@@ -1,6 +1,6 @@
 # 01 · System Architecture
 
-> Status: **Draft for review** · Scope: design only, no implementation yet
+> Status: **Decisions recorded 1 Dec 2026** · Scope: design only, no implementation yet
 
 ## 1. Goals
 
@@ -167,20 +167,22 @@ llm:
 
 *(Model names are placeholders, to be fixed at build time.)* The embedding model must stay fixed for a vector index; changing it means re-embedding.
 
-## 5. Deployment (single user, low cost)
+## 5. Deployment: your own computer
+
+Decision (1 Dec 2026): run everything on your own computer with Docker Compose.
 
 ```mermaid
 flowchart LR
-    subgraph VPS["One small VM or container host"]
-        API["api: FastAPI + Orchestrator"]
-        WK["workers: Arq agents"]
+    subgraph PC["Your computer - Docker Compose"]
+        API["api: Orchestrator +<br/>Telegram long-polling bot"]
+        WK["worker: Arq agents"]
         BRW["browser: Playwright Chromium"]
         RD[("Redis")]
     end
-    ATLAS[("MongoDB Atlas<br/>free or M10 tier")]
+    ATLAS[("MongoDB Atlas free tier<br/>or Atlas Local container")]
     TG["Telegram Bot API"]
     LLMS["LLM providers"]
-    TG <-->|webhook over HTTPS| API
+    API -->|long polling, outbound only| TG
     API <--> RD
     WK <--> RD
     WK --> BRW
@@ -190,11 +192,15 @@ flowchart LR
     API --> LLMS
 ```
 
-* `docker compose` with three services: `api`, `worker`, `redis`. The browser runs inside the worker image.
-* Atlas Vector Search lets one MongoDB cluster hold both documents and embeddings, so there's no separate vector DB.
-* Backups: Atlas snapshots. Secrets: environment variables in dev, a secrets manager in prod.
+* **No public URL needed.** The Telegram bot uses long polling: your computer asks Telegram for new messages, so nothing has to reach in from the internet. No port forwarding, no domain.
+* **Database:** MongoDB Atlas free tier in the cloud (data survives if your computer dies, and Vector Search is built in). A fully offline option is the Atlas Local Docker image.
+* **Only works while your computer is on and awake.** Messages you send while it's off are delivered when it wakes up, because Telegram queues them. The scheduler catches up on missed re-scans at startup. Set the computer not to sleep while plugged in, or accept the delay.
+* **Browser:** Chromium runs inside the worker container. A "show browser" debug setting can run it visibly so you can watch the agent fill forms.
+* **Secrets:** a `.env` file (never committed) for API keys. ATS logins are stored in the encrypted vault collection.
+* **WhatsApp later (Phase 3):** WhatsApp needs a public webhook. At that point add a free Cloudflare Tunnel (or ngrok) container, or move to a small cloud VM ($5–15 a month). The code doesn't change.
+* **Moving to a server later:** same `docker compose up` on any VM.
 
-## 6. Key design decisions (proposed, for your approval)
+## 6. Key design decisions (decided 1 Dec 2026)
 
 | ID | Decision | Why | Alternative considered |
 |----|----------|-----|------------------------|

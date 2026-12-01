@@ -1,6 +1,6 @@
 # 03 · Agent Specifications
 
-> Status: **Draft for review**. These contracts are what each agent promises. Prompts and implementation come in the build phase.
+> Status: **Decisions recorded 1 Dec 2026**. These contracts are what each agent promises. Prompts and implementation come in the build phase.
 
 Common rules for **all** agents:
 

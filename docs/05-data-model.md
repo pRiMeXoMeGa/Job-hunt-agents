@@ -1,6 +1,6 @@
 # 05 · Data Model (MongoDB Atlas)
 
-> Status: **Draft for review**. Single database `jobhunt`. All collections carry `user_id` (single-user today, multi-user-ready).
+> Status: **Decisions recorded 1 Dec 2026**. Single database `jobhunt`. All collections carry `user_id` (single-user today, multi-user-ready).
 
 ## 1. Entity relationships
 

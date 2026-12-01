@@ -1,6 +1,6 @@
 # 02 · Data Flows
 
-> Status: **Draft for review**
+> Status: **Decisions recorded 1 Dec 2026**
 
 This document traces how data moves through the system for each workflow. All chat messages pass through the **Channel Gateway** (normalized to `InboundMessage` / `OutboundMessage`) and the **Orchestrator**. Every user message is also handed to the **Memory Manager write path** asynchronously, so the chat reply never waits on it.
 

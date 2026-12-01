@@ -1,6 +1,6 @@
 # 04 · Memory Manager
 
-> Status: **Draft for review**
+> Status: **Decisions recorded 1 Dec 2026**
 > The Memory Manager (MM) is a central service between the agents and the database. It is the **only component allowed to write long-term memory about you**. It decides **what** is worth remembering, **what kind** of information it is, **how sensitive** it is, **how long** it stays true, and **when** an agent may use it without asking you.
 
 ---

@@ -1,6 +1,6 @@
 # 06 · Messaging Channels and Running Costs
 
-> Status: **Draft for review** · Prices checked 23 Nov 2026, assuming a recipient in the UAE. Re-check before launch.
+> Status: **Decisions recorded 1 Dec 2026** · Prices checked 23 Nov 2026, assuming a recipient in the UAE. Re-check before launch.
 
 ## 1. Channel comparison (personal use, about 1,000 messages a month)
 
@@ -12,7 +12,7 @@
 | **WhatsApp unofficial (Baileys / whatsapp-web.js)** | $0 | QR scan | Any time | Limited | **Not recommended**: against WhatsApp's terms, risk of losing your number |
 | **Slack (free plan)** | $0 | Create a workspace + app | Any time | Block Kit | 90-day visible history, 10-app limit |
 
-**Decision proposed:** Telegram adapter in Phase 1. WhatsApp Cloud API adapter in Phase 3. The rest of the system is unaffected because of the channel-adapter pattern.
+**Decision (decided 1 Dec 2026):** Telegram adapter in Phase 1. WhatsApp Cloud API adapter in Phase 3. The rest of the system is unaffected because of the channel-adapter pattern.
 
 ### WhatsApp design implications (when added)
 
@@ -26,7 +26,7 @@
 | LLM usage | $10–30 | Driven by matching + applying. Cheap models for extraction and routing. A hard monthly budget cap in the gateway. |
 | Embeddings | < $1 | Jobs + memories |
 | MongoDB Atlas | $0 (free tier) → paid dedicated tier later | Free tier is fine to start. Check current Atlas pricing and Vector Search limits before launch. |
-| VM / container host | $5–15 | 2 vCPU / 4 GB RAM is enough for one Chromium |
+| Hosting | $0 (your own computer) | A VM would cost $5–15 later if you want it online 24/7 |
 | Redis | $0 (in the compose stack) | |
 | Tracing (Langfuse self-host or cloud free tier) | $0 | |
-| **Total (start)** | **≈ $15–45** | |
+| **Total (start)** | **≈ $10–30** (mostly LLM usage) | |
