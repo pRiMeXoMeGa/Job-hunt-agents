@@ -329,3 +329,66 @@ def test_cost_report_flags_unpriced_models():
     assert "LLM_PRICE_INPUT_PER_1M" in rep
     assert env_prices({"LLM_PRICE_INPUT_PER_1M": "0.3", "LLM_PRICE_OUTPUT_PER_1M": "2.5"}) == (0.3, 2.5)
     assert env_prices({}) is None
+
+
+def _dated_board(days_ago: list[int]):
+    import copy
+    from datetime import timedelta
+    from app.models.common import utcnow
+
+    data = copy.deepcopy(load_fixture("greenhouse.json"))
+    for job, d in zip(data["jobs"], days_ago):
+        job["first_published"] = (utcnow() - timedelta(days=d)).isoformat()
+    return data
+
+
+async def test_old_jobs_are_stored_slim_and_come_back_when_window_widens():
+    # Senior Data Engineer is 10 days old, the other two are 1 and 40 days old
+    s = build_system({greenhouse_url("acme"): _dated_board([10, 1, 40])}, max_job_age_days=3)
+    s.llm.on("job_matching", match_scorer)
+    user = await s.store.get_or_create_user("test", "42")
+    await s.store.update_user(user.id, {"onboarding": "done"})
+    await s.orchestrator.handle(msg("Acme - https://boards.greenhouse.io/acme"))
+    await s.orchestrator.wait_background()
+
+    jobs = {j.title: j for j in s.store.jobs.values()}
+    assert jobs["Senior Data Engineer"].slim and jobs["Senior Data Engineer"].description == ""
+    assert jobs["Machine Learning Engineer"].slim  # 40 days old
+    assert not jobs["Account Executive, Enterprise Sales"].slim and jobs["Account Executive, Enterprise Sales"].description
+    assert jobs["Senior Data Engineer"].title and jobs["Senior Data Engineer"].apply_url  # still knows the job
+    assert not any("Senior Data Engineer" in t for t in s.sender.texts())
+
+    # widen to 14 days: the 10-day-old job is re-filled, scored and sent; the 40-day-old one stays slim
+    s.sender.clear()
+    await s.orchestrator.handle(msg("/maxage 14"))
+    await s.orchestrator.wait_background()
+    assert "Re-checking your 1 companies" in s.sender.texts()[0]
+    jobs = {j.title: j for j in s.store.jobs.values()}
+    assert not jobs["Senior Data Engineer"].slim and "Build our data platform" in jobs["Senior Data Engineer"].description
+    assert jobs["Machine Learning Engineer"].slim
+    assert any("Senior Data Engineer" in m.text and m.buttons for _, m in s.sender.sent)
+
+    # narrowing doesn't rescan
+    s.sender.clear()
+    await s.orchestrator.handle(msg("/maxage 2"))
+    assert s.sender.texts() == ["✅ I'll only show roles posted in the last 2 days."]
+
+
+async def test_jobs_you_were_shown_keep_their_details_when_they_age():
+    s = build_system({greenhouse_url("acme"): _dated_board([1, 1, 1])}, max_job_age_days=3)
+    s.llm.on("job_matching", match_scorer)
+    user = await s.store.get_or_create_user("test", "42")
+    await s.store.update_user(user.id, {"onboarding": "done"})
+    await s.orchestrator.handle(msg("Acme - https://boards.greenhouse.io/acme"))
+    await s.orchestrator.wait_background()
+    shown = next(j for j in s.store.jobs.values() if j.title == "Senior Data Engineer")
+    unshown = next(j for j in s.store.jobs.values() if j.title == "Account Executive, Enterprise Sales")
+    assert await s.store.get_match_for_job(user.id, shown.id)
+
+    # a week later everything is older than 3 days
+    s.http.routes[greenhouse_url("acme")] = _dated_board([8, 8, 8])
+    s.llm.calls.clear()
+    await s.orchestrator.scan_companies(await s.store.get_user(user.id), [shown.company_id], notify_empty=False)
+    assert not s.store.jobs[shown.id].slim and s.store.jobs[shown.id].description  # Details still work
+    assert s.store.jobs[unshown.id].slim and s.store.jobs[unshown.id].description == ""
+    assert not [c for c in s.llm.calls if c[0] == "job_matching"]  # nothing re-scored

@@ -80,6 +80,7 @@ class JobPosting(BaseModel):
     first_seen_at: datetime = Field(default_factory=utcnow)
     last_seen_at: datetime = Field(default_factory=utcnow)
     status: Literal["open", "closed"] = "open"
+    slim: bool = False  # older than the user's window: details dropped to save space
 
 
 MatchLabel = Literal["strong", "good", "stretch", "hidden", "filtered"]

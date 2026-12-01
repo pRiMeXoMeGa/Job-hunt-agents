@@ -386,9 +386,16 @@ class Orchestrator:
             await self._say(user, cost_report(today, month, self.monthly_budget_usd, local))
         elif cmd == "/maxage":
             if arg.isdigit() and 1 <= int(arg) <= 60:
-                await self.store.update_user(user.id, {"max_job_age_days": int(arg)})
-                await self._say(user, f"✅ I'll only show roles posted in the last {int(arg)} days. "
-                                      "Roles I already skipped as too old won't come back; send /scan to check again.")
+                old, new = self._max_age(user), int(arg)
+                await self.store.update_user(user.id, {"max_job_age_days": new})
+                user["max_job_age_days"] = new
+                companies = await self.store.list_companies(user.id)
+                if new > old and companies and user.get("onboarding") == "done":
+                    await self._say(user, f"✅ I'll now show roles posted in the last {new} days. "
+                                          f"Re-checking your {len(companies)} companies for roles from the extra days…")
+                    self._spawn(self.scan_companies(user, [c.id for c in companies]))
+                else:
+                    await self._say(user, f"✅ I'll only show roles posted in the last {new} days.")
             else:
                 await self._say(user, f"Right now I only show roles posted in the last {self._max_age(user)} days. "
                                       "Change it with e.g. /maxage 7 (1–60 days).")
@@ -505,12 +512,21 @@ class Orchestrator:
             all_pairs = []
             notes = []
             skipped_old = 0
+            all_matches = await self.store.list_matches(user.id, ("new", "notified", "skipped", "shortlisted"))
+            scored = {m.job_id for m in all_matches}
+            shown = {m.job_id for m in all_matches if m.label in ("strong", "good", "stretch")}  # keep their details
             for cid in company_ids:
-                result = await self.discovery.discover(cid)
+                result = await self.discovery.discover(cid, max_age_days=self._max_age(user), keep_full=shown)
                 if result.status != "ok":
                     notes.append(f"• {result.message}")
                     continue
-                job_ids, too_old = await self._recent_only(user, result.new_job_ids + result.changed_job_ids)
+                # New or edited jobs, plus stored jobs that were never scored (e.g. after widening /maxage).
+                candidates = list(dict.fromkeys(
+                    result.new_job_ids + result.changed_job_ids
+                    + [j.id for j in await self.store.list_jobs(cid, status="open") if j.id not in scored and not j.slim]
+                ))
+                candidates = [jid for jid in candidates if jid not in scored or jid in result.changed_job_ids]
+                job_ids, too_old = await self._recent_only(user, candidates)
                 skipped_old += too_old
                 if not job_ids:
                     continue

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from app.db.store import Store
 from app.models.common import utcnow
@@ -25,6 +26,7 @@ class DiscoveryResult:
     changed_job_ids: list[str] = field(default_factory=list)
     closed: int = 0
     total_open: int = 0
+    slimmed: int = 0
 
 
 def _hash(*parts: str) -> str:
@@ -69,7 +71,14 @@ class DiscoveryAgent:
             return providers.parse_ashby(await self.http.get_json(providers.ashby_url(token)))
         raise ValueError(f"unsupported vendor {ats.vendor}")
 
-    async def discover(self, company_id: str) -> DiscoveryResult:
+    async def discover(
+        self, company_id: str, *, max_age_days: int | None = None, keep_full: frozenset[str] | set[str] = frozenset()
+    ) -> DiscoveryResult:
+        """Read a company's board and update stored jobs.
+
+        Jobs posted more than ``max_age_days`` ago are stored as slim records (no description),
+        unless their id is in ``keep_full`` (e.g. jobs you were already shown). A slim job that
+        falls inside the window again (you widened /maxage) gets its details back."""
         company = await self.store.get_company(company_id)
         if company is None:
             return DiscoveryResult(company_id, "failed", "Company not found")
@@ -94,6 +103,7 @@ class DiscoveryAgent:
 
         result = DiscoveryResult(company.id, "ok", "")
         seen: set[str] = set()
+        cutoff = now - timedelta(days=max_age_days) if max_age_days else None
         for r in raw:
             if not r.title or not r.apply_url:
                 continue
@@ -109,21 +119,31 @@ class DiscoveryAgent:
                 description=r.description, apply_url=r.apply_url, posted_at=r.posted_at,
                 salary=r.salary,
             )
+            recent = cutoff is None or r.posted_at is None or r.posted_at >= cutoff
             if existing is None:
                 job = JobPosting(
                     user_id=company.user_id, company_id=company.id, company_name=company.name,
                     vendor=ats.vendor, ats_job_id=r.ats_job_id, hash=job_hash, content_hash=content_hash,
                     first_seen_at=now, last_seen_at=now, **fields,
                 )
+                if not recent:
+                    job.description, job.slim = "", True
                 await self.store.insert_job(job)
                 result.new_job_ids.append(job.id)
             else:
-                update = {"last_seen_at": now, "status": "open"}
-                if existing.content_hash != content_hash or existing.status == "closed":
-                    update.update({**fields, "content_hash": content_hash})
+                full = recent or existing.id in keep_full
+                update: dict = {"last_seen_at": now, "status": "open"}
+                changed = existing.content_hash != content_hash or existing.status == "closed"
+                if changed or (existing.slim and full):
+                    update.update({**fields, "content_hash": content_hash, "slim": not full})
                     update["location"] = update["location"].model_dump()
                     update["salary"] = r.salary.model_dump() if r.salary else None
+                    if not full:
+                        update["description"] = ""
                     result.changed_job_ids.append(existing.id)
+                elif not existing.slim and not full:
+                    update.update({"description": "", "slim": True})  # aged out: free the space
+                    result.slimmed += 1
                 await self.store.update_job(existing.id, update)
 
         for job in await self.store.list_jobs(company.id, status="open"):
