@@ -14,6 +14,8 @@ we you our your their they them he she his her i me my will would should can cou
 about across after all also any into more most other over per such than then there through under up very via
 using use used new team teams work working role roles job jobs experience years year strong ability skills skill
 including include includes etc help helps build built building develop developed developing based within
+engineer engineers engineering developer developers development senior junior staff principal lead led leading
+manager managers specialist associate intern head
 """.split())
 
 _WORD = re.compile(r"[a-z0-9][a-z0-9+#./-]*[a-z0-9+#]|[a-z0-9]")
