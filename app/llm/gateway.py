@@ -19,6 +19,8 @@ import yaml
 
 from app.models.common import utcnow
 
+from .usage import env_prices, record_usage
+
 log = logging.getLogger(__name__)
 
 DEFAULT_CONFIG = Path(__file__).with_name("config.yaml")
@@ -168,14 +170,20 @@ class LiteLLMGateway:
         import litellm
 
         usage = getattr(resp, "usage", None)
-        try:
-            usd = float(litellm.completion_cost(completion_response=resp))
-        except Exception:
-            usd = 0.0
-        await self.store.record_llm_usage({
-            "task": task, "model": model, "at": utcnow(), "usd": usd,
-            "tokens_in": getattr(usage, "prompt_tokens", None),
-            "tokens_out": getattr(usage, "completion_tokens", None),
+        tin = int(getattr(usage, "prompt_tokens", 0) or 0)
+        tout = int(getattr(usage, "completion_tokens", 0) or 0)
+        own = env_prices()
+        if own is not None:
+            usd, priced = tin / 1e6 * own[0] + tout / 1e6 * own[1], True
+        else:
+            try:
+                usd = float(litellm.completion_cost(completion_response=resp) or 0.0)
+                priced = usd > 0 or (tin + tout) == 0
+            except Exception:
+                usd, priced = 0.0, False
+        await record_usage(self.store, {
+            "task": task, "model": model, "at": utcnow(), "usd": usd, "priced": priced,
+            "tokens_in": tin, "tokens_out": tout,
         })
 
 
@@ -185,9 +193,13 @@ Handler = Callable[[str, str], dict[str, Any]]
 class FakeLLM:
     """Deterministic stand-in for tests: one handler per task."""
 
-    def __init__(self, handlers: dict[str, Handler] | None = None) -> None:
+    def __init__(self, handlers: dict[str, Handler] | None = None, *, store: Any = None,
+                 usd_per_call: float = 0.0, tokens_per_call: tuple[int, int] = (0, 0)) -> None:
         self.handlers: dict[str, Handler] = dict(handlers or {})
         self.calls: list[tuple[str, str, str]] = []
+        self.store = store
+        self.usd_per_call = usd_per_call
+        self.tokens_per_call = tokens_per_call
 
     def on(self, task: str, handler: Handler) -> "FakeLLM":
         self.handlers[task] = handler
@@ -197,4 +209,9 @@ class FakeLLM:
         self.calls.append((task, system, user))
         if task not in self.handlers:
             raise LLMError(f"FakeLLM has no handler for task {task!r}")
-        return self.handlers[task](system, user)
+        result = self.handlers[task](system, user)
+        await record_usage(self.store, {
+            "task": task, "model": "fake/model", "at": utcnow(), "usd": self.usd_per_call, "priced": True,
+            "tokens_in": self.tokens_per_call[0], "tokens_out": self.tokens_per_call[1],
+        })
+        return result

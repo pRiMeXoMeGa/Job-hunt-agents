@@ -110,7 +110,8 @@ async def test_full_phase1_flow():
     sent.clear()
     await o.handle(msg("/scan"))
     await o.wait_background()
-    assert "no new matching roles" in sent.texts()[-1]
+    assert "no new matching roles" in sent.texts()[-2]
+    assert sent.texts()[-1] == "💸 No AI used for this scan (nothing new to score)."
 
     # 9. /memory hides salary, /memory show salary reveals it
     sent.clear()
@@ -285,3 +286,46 @@ async def test_forget_company_and_all_companies():
     # unknown name
     await s.orchestrator.handle(msg("/forgetcompany nobody"))
     assert "not tracking" in s.sender.texts()[-1]
+
+
+async def test_run_cost_lines_and_cost_command():
+    from app.agents.matching.agent import MatchingAgent
+
+    s = build_system({greenhouse_url("acme"): load_fixture("greenhouse.json")})
+    # a fake model that "costs" $0.002 and 1,500 tokens per call, recorded like the real gateway
+    s.llm.store, s.llm.usd_per_call, s.llm.tokens_per_call = s.store, 0.002, (1200, 300)
+    s.llm.on("resume_parsing", lambda a, b: RESUME_PROFILE).on("job_matching", match_scorer)
+    user = await s.store.get_or_create_user("test", "42")
+
+    await s.orchestrator.handle(msg(attachments=[Attachment(file_name="cv.txt", data=load_fixture("resume.txt").encode())]))
+    assert "💸 AI cost for this resume: $0.0020 · 1 call · 1.5k tokens" in s.sender.texts()[-1]
+
+    await s.store.update_user(user.id, {"onboarding": "done"})
+    s.sender.clear()
+    await s.orchestrator.handle(msg("Acme - https://boards.greenhouse.io/acme"))
+    await s.orchestrator.wait_background()
+    # 3 jobs: 1 scored by AI (title/skill overlap), the sales role skipped as unrelated, London filtered? (no prefs) → check calls
+    scored = len([c for c in s.llm.calls if c[0] == "job_matching"])
+    last = s.sender.texts()[-1]
+    assert last.startswith(f"💸 AI cost for this scan: ${0.002 * scored:.4f} · {scored} call")
+
+    s.sender.clear()
+    await s.orchestrator.handle(msg("/cost"))
+    report = s.sender.texts()[-1]
+    total = 1 + scored
+    assert f"Today: ${0.002 * total:.4f} · {total} calls" in report
+    assert "of $30.00 budget" in report and "Scoring jobs" in report and "Reading resumes" in report
+
+
+def test_cost_report_flags_unpriced_models():
+    from datetime import datetime, timezone
+    from app.llm.usage import cost_report, env_prices, run_line, summarize
+
+    entries = [{"task": "job_matching", "model": "gemini/gemini-flash-latest", "usd": 0.0, "priced": False,
+                "tokens_in": 2000, "tokens_out": 500}]
+    run = summarize(entries)
+    assert "price unknown for gemini/gemini-flash-latest" in run_line(run, "scan")
+    rep = cost_report(run, run, 30, datetime(2026, 12, 1, tzinfo=timezone.utc))
+    assert "LLM_PRICE_INPUT_PER_1M" in rep
+    assert env_prices({"LLM_PRICE_INPUT_PER_1M": "0.3", "LLM_PRICE_OUTPUT_PER_1M": "2.5"}) == (0.3, 2.5)
+    assert env_prices({}) is None

@@ -53,6 +53,7 @@ class Settings(BaseModel):
     # LLM
     llm_config_path: str = ""  # optional override of app/llm/config.yaml
     llm_monthly_budget_usd: float = 30.0
+    show_run_cost: bool = True
 
     @classmethod
     def from_env(cls, dotenv: Path | None = Path(".env")) -> "Settings":
@@ -78,6 +79,7 @@ class Settings(BaseModel):
             digest_max_items=int(env.get("DIGEST_MAX_ITEMS", 8)),
             llm_config_path=env.get("LLM_CONFIG_PATH", ""),
             llm_monthly_budget_usd=float(env.get("LLM_MONTHLY_BUDGET_USD", 30)),
+            show_run_cost=env.get("SHOW_RUN_COST", "true").lower() != "false",
         )
 
     def validate_for_run(self) -> list[str]:

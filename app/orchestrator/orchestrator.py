@@ -26,6 +26,8 @@ from app.models.jobs import Company
 from app.models.memory import PendingQuestion
 from app.models.messages import Button, InboundMessage, OutboundMessage
 
+from app.llm.usage import cost_report, run_line, summarize, track_run
+
 from .companies import looks_like_careers_url, parse_company_lines
 
 log = logging.getLogger(__name__)
@@ -51,6 +53,7 @@ Commands
 /scan: re-scan all companies now
 /matches: recent matches · /shortlist: roles you marked Apply
 /maxage 3: only show roles posted in the last 3 days
+/cost: AI spend today and this month
 /pause · /resume: stop or restart scanning and notifications
 /help: this message
 
@@ -80,6 +83,8 @@ class Orchestrator:
         *,
         rescan_hours: int = 24,
         max_job_age_days: int = 3,
+        monthly_budget_usd: float = 30.0,
+        show_run_cost: bool = True,
     ) -> None:
         self.store = store
         self.memory = memory
@@ -89,6 +94,8 @@ class Orchestrator:
         self.matching = matching
         self.rescan_hours = rescan_hours
         self.max_job_age_days = max_job_age_days
+        self.monthly_budget_usd = monthly_budget_usd
+        self.show_run_cost = show_run_cost
         self.turns = Turns()
         self._background: set[asyncio.Task] = set()
         self._scan_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -137,13 +144,16 @@ class Orchestrator:
     async def _on_file(self, user: User, msg: InboundMessage) -> None:
         att = msg.attachments[0]
         await self._say(user, "📄 Reading your resume…")
-        try:
-            res = await self.profile_agent.ingest_resume(user.id, att.file_name, att.data)
-        except ResumeError as exc:
-            await self._say(user, f"⚠️ {exc}")
-            return
+        with track_run() as run:
+            try:
+                res = await self.profile_agent.ingest_resume(user.id, att.file_name, att.data)
+            except ResumeError as exc:
+                await self._say(user, f"⚠️ {exc}")
+                return
         await self.store.update_user(user.id, {"onboarding": "confirm_resume"})
         text = res.summary + "\n\nDid I get that right?"
+        if self.show_run_cost:
+            text += "\n\n" + run_line(run, "resume")
         await self._say(user, text, [[Button(label="✅ Looks right", data="res_ok"), Button(label="✏️ Fix something", data="res_fix")]])
         await self._report_write(user, res.write, quiet_receipts=True)
 
@@ -365,6 +375,15 @@ class Orchestrator:
         elif cmd == "/resume":
             await self.store.update_user(user.id, {"paused": False})
             await self._say(user, "▶️ Resumed.")
+        elif cmd == "/cost":
+            now = utcnow()
+            from zoneinfo import ZoneInfo
+            local = now.astimezone(ZoneInfo(self.concierge.tz))
+            day_start = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(now.tzinfo)
+            month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+            month = summarize(await self.store.llm_usage_since(month_start))
+            today = summarize(await self.store.llm_usage_since(day_start))
+            await self._say(user, cost_report(today, month, self.monthly_budget_usd, local))
         elif cmd == "/maxage":
             if arg.isdigit() and 1 <= int(arg) <= 60:
                 await self.store.update_user(user.id, {"max_job_age_days": int(arg)})
@@ -471,12 +490,17 @@ class Orchestrator:
 
     # ------------------------------------------------------------------ scanning pipeline
     async def scan_companies(self, user: User, company_ids: list[str], *, notify_empty: bool = True) -> None:
-        try:
-            await self._scan_companies(user, company_ids, notify_empty=notify_empty)
-        except BudgetExceeded as exc:
-            await self.concierge.send(user, OutboundMessage(text=f"⚠️ Scan stopped: {exc}", urgent=True))
+        with track_run() as run:
+            try:
+                said = await self._scan_companies(user, company_ids, notify_empty=notify_empty)
+            except BudgetExceeded as exc:
+                await self.concierge.send(user, OutboundMessage(text=f"⚠️ Scan stopped: {exc}", urgent=True))
+                said = True
+        if self.show_run_cost and (said or run.calls):
+            await self.concierge.send(user, OutboundMessage(text=run_line(run, "scan")))
 
-    async def _scan_companies(self, user: User, company_ids: list[str], *, notify_empty: bool) -> None:
+    async def _scan_companies(self, user: User, company_ids: list[str], *, notify_empty: bool) -> bool:
+        """Returns True if anything was sent to the user."""
         async with self._scan_locks[user.id]:
             all_pairs = []
             notes = []
@@ -497,13 +521,18 @@ class Orchestrator:
                         if job:
                             all_pairs.append((job, m))
             fresh_user = await self.store.get_user(user.id) or user
+            said = False
             if all_pairs:
                 await self.concierge.digest(fresh_user, all_pairs)
+                said = True
             elif notify_empty:
                 extra = f" ({skipped_old} roles older than {self._max_age(user)} days were skipped)" if skipped_old else ""
                 await self.concierge.send(fresh_user, OutboundMessage(text=f"🔎 Scan finished: no new matching roles this time.{extra}"))
+                said = True
             if notes:
                 await self.concierge.send(fresh_user, OutboundMessage(text="Some companies couldn't be read yet:\n" + "\n".join(notes)))
+                said = True
+            return said
 
     def _max_age(self, user: User) -> int:
         return int(user.get("max_job_age_days") or self.max_job_age_days)

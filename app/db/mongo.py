@@ -301,6 +301,10 @@ class MongoStore:
     async def record_llm_usage(self, entry: dict[str, Any]) -> None:
         await self.db.llm_usage.insert_one(dict(entry))
 
+    async def llm_usage_since(self, since: datetime) -> list[dict[str, Any]]:
+        cur = self.db.llm_usage.find({"at": {"$gte": since}}, {"_id": 0})
+        return [d async for d in cur]
+
     async def llm_spend_since(self, since: datetime) -> float:
         pipeline = [{"$match": {"at": {"$gte": since}}}, {"$group": {"_id": None, "usd": {"$sum": "$usd"}}}]
         async for row in await self.db.llm_usage.aggregate(pipeline):

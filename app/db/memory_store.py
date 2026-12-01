@@ -234,3 +234,6 @@ class InMemoryStore:
 
     async def llm_spend_since(self, since: datetime) -> float:
         return sum(e.get("usd", 0.0) for e in self.llm_usage if e["at"] >= since)
+
+    async def llm_usage_since(self, since: datetime) -> list[dict[str, Any]]:
+        return [dict(e) for e in self.llm_usage if e["at"] >= since]
