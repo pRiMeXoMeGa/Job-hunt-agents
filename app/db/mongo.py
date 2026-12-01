@@ -223,6 +223,33 @@ class MongoStore:
     async def delete_company(self, company_id: str) -> None:
         await self.db.companies.delete_one({"_id": company_id})
 
+    async def delete_jobs_for_company(self, company_id: str) -> list[str]:
+        ids = [d["_id"] async for d in self.db.jobs.find({"company_id": company_id}, {"_id": 1})]
+        if ids:
+            await self.db.jobs.delete_many({"_id": {"$in": ids}})
+        return ids
+
+    async def delete_matches_for_jobs(self, user_id: str, job_ids: list[str]) -> list[str]:
+        if not job_ids:
+            return []
+        q = {"user_id": user_id, "job_id": {"$in": job_ids}}
+        ids = [d["_id"] async for d in self.db.matches.find(q, {"_id": 1})]
+        await self.db.matches.delete_many(q)
+        return ids
+
+    async def delete_outbox_for_matches(self, user_id: str, match_ids: list[str]) -> int:
+        if not match_ids:
+            return 0
+        wanted = set(match_ids)
+        doomed = []
+        async for d in self.db.outbox.find({"user_id": user_id, "sent": False}):
+            buttons = [b for row in d.get("msg", {}).get("buttons", []) for b in row]
+            if any(str(b.get("data", "")).split(":")[-1] in wanted for b in buttons):
+                doomed.append(d["_id"])
+        if doomed:
+            await self.db.outbox.delete_many({"_id": {"$in": doomed}})
+        return len(doomed)
+
     async def get_job_by_hash(self, user_id: str, job_hash: str) -> JobPosting | None:
         return _model(JobPosting, await self.db.jobs.find_one({"user_id": user_id, "hash": job_hash}))
 

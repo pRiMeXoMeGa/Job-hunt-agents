@@ -232,3 +232,56 @@ def test_job_card_shows_posted_date_and_salary():
     assert posted_label(datetime(2026, 11, 30, 21, 0, tzinfo=timezone.utc), now) == "Posted today"  # 01:00 Dubai, Dec 1
     assert posted_label(now - timedelta(days=1), now) == "Posted yesterday"
     assert posted_label(datetime(2026, 11, 20, 8, 0, tzinfo=timezone.utc), now) == "Posted on 20 Nov 2026"
+
+
+async def test_forget_company_and_all_companies():
+    from app.agents.discovery.providers import lever_url
+    from app.models.messages import Button, OutboundMessage
+
+    s = build_system({greenhouse_url("acme"): load_fixture("greenhouse.json"), lever_url("beta"): load_fixture("lever.json")})
+    s.llm.on("job_matching", match_scorer)
+    user = await s.store.get_or_create_user("test", "42")
+    await s.store.update_user(user.id, {"onboarding": "done"})
+    await s.orchestrator.handle(msg("Acme - https://boards.greenhouse.io/acme\nBeta - https://jobs.lever.co/beta"))
+    await s.orchestrator.wait_background()
+    acme = next(c for c in await s.store.list_companies(user.id) if c.name == "Acme")
+    acme_jobs = {j.id for j in await s.store.list_jobs(acme.id, status=None)}
+    m = next(m for m in s.store.matches.values() if m.job_id in acme_jobs)
+    await s.memory.record_event(user.id, "Skipped Account Executive at Acme: Not my field")
+    await s.memory.record_event(user.id, "Skipped Data Engineer at Beta: Too junior")
+    from datetime import timedelta
+    from app.models.common import utcnow
+    await s.store.add_outbox(user.id, OutboundMessage(text="card", buttons=[[Button(label="Apply", data=f"apply:{m.id}")]]),
+                             utcnow() + timedelta(hours=8))
+
+    # asks before deleting
+    s.sender.clear()
+    await s.orchestrator.handle(msg("/forgetcompany acme"))
+    confirm = s.sender.sent[-1][1]
+    assert "permanently delete" in confirm.text and confirm.buttons[0][0].data.startswith("fco:y:")
+    assert acme_jobs <= set(s.store.jobs)  # nothing deleted yet
+    await s.orchestrator.handle(tap(confirm.buttons[0][0].data))
+    receipt = s.sender.texts()[-1]
+    assert receipt.startswith("🗑 Forgot Acme: 3 job(s)") and "1 pending card(s)" in receipt and "1 history item(s)" in receipt
+    assert not acme_jobs & set(s.store.jobs)
+    assert all(m.job_id not in acme_jobs for m in s.store.matches.values())
+    assert not [o for o in s.store.outbox.values() if not o["sent"]]
+    eps = [x.text for x in s.store.memories.values() if x.type.value == "EPISODE"]
+    assert not any("at Acme" in e for e in eps) and any("at Beta" in e for e in eps)
+    assert [c.name for c in await s.store.list_companies(user.id)] == ["Beta"]
+
+    # cancel keeps everything
+    await s.orchestrator.handle(msg("/forgetcompanies"))
+    await s.orchestrator.handle(tap("fcall:n"))
+    assert "nothing deleted" in s.sender.texts()[-1] and s.store.companies
+
+    # forget all
+    await s.orchestrator.handle(msg("/forgetcompanies"))
+    await s.orchestrator.handle(tap("fcall:y"))
+    assert s.store.companies == {} and s.store.jobs == {} and s.store.matches == {}
+    assert "Forgot all 1 companies" in s.sender.texts()[-1]
+    assert not any("at Beta" in x.text for x in s.store.memories.values())
+
+    # unknown name
+    await s.orchestrator.handle(msg("/forgetcompany nobody"))
+    assert "not tracking" in s.sender.texts()[-1]

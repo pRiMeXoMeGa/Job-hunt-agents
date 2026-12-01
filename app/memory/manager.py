@@ -345,6 +345,18 @@ class MemoryManager:
         await self.rebuild_snapshot(user_id)
         return n
 
+    async def forget_company_history(self, user_id: str, company_name: str) -> int:
+        """Hard-delete episodes about a company's jobs ('Skipped X at <company>: ...', 'Shortlisted X at <company>')."""
+        suffix = f" at {company_name}".lower()
+        targets = [
+            m.id for m in await self.store.find_memories(user_id, type=MemoryType.EPISODE)
+            if suffix + ":" in m.text.lower() or m.text.lower().endswith(suffix)
+        ]
+        n = await self.store.delete_memories(targets)
+        if n:
+            await self.store.append_event(MemoryOp(user_id=user_id, kind=OpKind.FORGET, reason=f"{n} episode(s) for a forgotten company"))
+        return n
+
     async def export(self, user_id: str) -> list[dict[str, Any]]:
         return [m.model_dump(mode="json") for m in await self.store.find_memories(user_id)]
 

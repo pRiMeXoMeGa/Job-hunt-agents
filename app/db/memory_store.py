@@ -150,6 +150,30 @@ class InMemoryStore:
     async def delete_company(self, company_id: str) -> None:
         self.companies.pop(company_id, None)
 
+    async def delete_jobs_for_company(self, company_id: str) -> list[str]:
+        ids = [jid for jid, j in self.jobs.items() if j.company_id == company_id]
+        for jid in ids:
+            del self.jobs[jid]
+        return ids
+
+    async def delete_matches_for_jobs(self, user_id: str, job_ids: list[str]) -> list[str]:
+        wanted = set(job_ids)
+        ids = [mid for mid, m in self.matches.items() if m.user_id == user_id and m.job_id in wanted]
+        for mid in ids:
+            del self.matches[mid]
+        return ids
+
+    async def delete_outbox_for_matches(self, user_id: str, match_ids: list[str]) -> int:
+        wanted = set(match_ids)
+        doomed = [
+            oid for oid, o in self.outbox.items()
+            if o["user_id"] == user_id and not o["sent"]
+            and any(b.data.split(":")[-1] in wanted for row in o["msg"].buttons for b in row)
+        ]
+        for oid in doomed:
+            del self.outbox[oid]
+        return len(doomed)
+
     async def get_job_by_hash(self, user_id: str, job_hash: str) -> JobPosting | None:
         for j in self.jobs.values():
             if j.user_id == user_id and j.hash == job_hash:

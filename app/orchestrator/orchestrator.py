@@ -45,7 +45,9 @@ Commands
 /memory show salary: reveal one area
 /forget <thing>: delete something I remember
 /export: download all your memory as JSON
-/companies: tracked companies · /remove <name>
+/companies: tracked companies
+/forgetcompany <name>: stop tracking a company and delete all its jobs and history
+/forgetcompanies: do that for every company
 /scan: re-scan all companies now
 /matches: recent matches · /shortlist: roles you marked Apply
 /maxage 3: only show roles posted in the last 3 days
@@ -239,6 +241,27 @@ class Orchestrator:
             await self._say(user, await self.memory.confirm(user.id, parts[2], parts[1] == "y"))
         elif kind == "undo" and len(parts) == 2:
             await self._say(user, await self.memory.undo(user.id, parts[1]))
+        elif kind == "fco" and len(parts) == 3 and parts[1] in ("y", "ask"):
+            company = await self.store.get_company(parts[2])
+            if company is None or company.user_id != user.id:
+                await self._say(user, "That company is already gone.")
+            elif parts[1] == "ask":
+                await self._confirm_forget_company(user, company)
+            else:
+                n = await self.forget_company(user, company)
+                await self._say(user, f"🗑 Forgot {company.name}: {n['jobs']} job(s), {n['matches']} match(es), "
+                                      f"{n['cards']} pending card(s) and {n['history']} history item(s) deleted.")
+        elif kind == "fcall" and len(parts) == 2 and parts[1] == "y":
+            companies = await self.store.list_companies(user.id)
+            totals = {"jobs": 0, "matches": 0, "cards": 0, "history": 0}
+            for company in companies:
+                for k, v in (await self.forget_company(user, company)).items():
+                    totals[k] += v
+            await self._say(user, f"🗑 Forgot all {len(companies)} companies: {totals['jobs']} job(s), "
+                                  f"{totals['matches']} match(es), {totals['cards']} pending card(s) and "
+                                  f"{totals['history']} history item(s) deleted. Your profile is unchanged.")
+        elif kind in ("fco", "fcall"):
+            await self._say(user, "Cancelled, nothing deleted.")
         elif kind in ("apply", "skip", "det", "why"):
             await self._on_match_button(user, kind, parts)
         elif kind == "forget_all" and len(parts) == 2 and parts[1] == "y":
@@ -311,8 +334,20 @@ class Orchestrator:
                 await self._add_companies(user, lines)
         elif cmd == "/companies":
             await self._list_companies(user)
-        elif cmd == "/remove":
-            await self._remove_company(user, arg)
+        elif cmd in ("/forgetcompany", "/remove"):
+            await self._ask_forget_company(user, arg)
+        elif cmd == "/forgetcompanies":
+            companies = await self.store.list_companies(user.id)
+            if not companies:
+                await self._say(user, "You aren't tracking any companies.")
+            else:
+                await self._say(
+                    user,
+                    f"This stops tracking all {len(companies)} companies and permanently deletes their saved jobs, "
+                    "match scores, pending job cards and your skip/shortlist history for them. "
+                    "Your profile and preferences stay. Are you sure?",
+                    [[Button(label="🗑 Yes, delete all", data="fcall:y"), Button(label="Cancel", data="fcall:n")]],
+                )
         elif cmd == "/scan":
             companies = await self.store.list_companies(user.id)
             if not companies:
@@ -385,13 +420,41 @@ class Orchestrator:
         lines = [f"{icon.get(c.scan_status, '•')} {c.name}: {c.scan_note or 'not scanned yet'}" for c in companies]
         await self._say(user, "🏢 *Tracked companies*\n" + "\n".join(lines))
 
-    async def _remove_company(self, user: User, name: str) -> None:
-        for c in await self.store.list_companies(user.id):
-            if name and name.lower() in c.name.lower():
-                await self.store.delete_company(c.id)
-                await self._say(user, f"Removed {c.name}.")
-                return
-        await self._say(user, "Which company? e.g. /remove Careem")
+    async def _ask_forget_company(self, user: User, name: str) -> None:
+        companies = await self.store.list_companies(user.id)
+        if not name:
+            listing = ", ".join(c.name for c in companies) or "none yet"
+            await self._say(user, f"Which company? e.g. /forgetcompany Ziina\nTracked: {listing}")
+            return
+        exact = [c for c in companies if c.name.lower() == name.lower()]
+        found = exact or [c for c in companies if name.lower() in c.name.lower()]
+        if not found:
+            await self._say(user, f"I'm not tracking a company called \"{name}\". Send /companies to see the list.")
+            return
+        if len(found) > 1:
+            await self._say(user, "More than one company matches. Which one?",
+                            [[Button(label=c.name, data=f"fco:ask:{c.id}")] for c in found[:6]])
+            return
+        await self._confirm_forget_company(user, found[0])
+
+    async def _confirm_forget_company(self, user: User, company: Company) -> None:
+        jobs = len(await self.store.list_jobs(company.id, status=None))
+        await self._say(
+            user,
+            f"Stop tracking {company.name} and permanently delete its {jobs} saved job(s), match scores, "
+            "pending job cards and your skip/shortlist history for it?",
+            [[Button(label="🗑 Yes, delete", data=f"fco:y:{company.id}"), Button(label="Cancel", data="fco:n")]],
+        )
+
+    async def forget_company(self, user: User, company: Company) -> dict[str, int]:
+        """Delete a company and everything derived from it. Returns counts for the receipt."""
+        async with self._scan_locks[user.id]:  # never race a scan that could re-insert jobs
+            job_ids = await self.store.delete_jobs_for_company(company.id)
+            match_ids = await self.store.delete_matches_for_jobs(user.id, job_ids)
+            cards = await self.store.delete_outbox_for_matches(user.id, match_ids)
+            history = await self.memory.forget_company_history(user.id, company.name)
+            await self.store.delete_company(company.id)
+        return {"jobs": len(job_ids), "matches": len(match_ids), "cards": cards, "history": history}
 
     async def _list_matches(self, user: User, statuses: tuple[str, ...], title: str) -> None:
         matches = [m for m in await self.store.list_matches(user.id, statuses) if m.label in ("strong", "good", "stretch")]
