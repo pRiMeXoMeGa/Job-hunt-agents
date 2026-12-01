@@ -1,0 +1,25 @@
+[
+  {
+    "id": "a1b2c3d4-0000-4000-8000-000000000001",
+    "text": "Data Engineer (Hybrid)",
+    "categories": {"commitment": "Full-time", "location": "Abu Dhabi", "team": "Data", "allLocations": ["Abu Dhabi"]},
+    "country": "AE",
+    "createdAt": 1763200000000,
+    "descriptionPlain": "Join the data team to build pipelines with Python and SQL.",
+    "lists": [{"text": "Requirements", "content": "<li>4+ years Python</li><li>dbt</li>"}],
+    "additionalPlain": "We offer relocation support.",
+    "hostedUrl": "https://jobs.lever.co/beta/a1b2c3d4-0000-4000-8000-000000000001",
+    "applyUrl": "https://jobs.lever.co/beta/a1b2c3d4-0000-4000-8000-000000000001/apply",
+    "workplaceType": "hybrid"
+  },
+  {
+    "id": "a1b2c3d4-0000-4000-8000-000000000002",
+    "text": "Junior Analyst",
+    "categories": {"commitment": "Full-time", "location": "Remote", "team": "Analytics"},
+    "createdAt": 1763300000000,
+    "descriptionPlain": "Entry level analyst role. Excel and SQL.",
+    "lists": [],
+    "hostedUrl": "https://jobs.lever.co/beta/a1b2c3d4-0000-4000-8000-000000000002",
+    "workplaceType": "remote"
+  }
+]

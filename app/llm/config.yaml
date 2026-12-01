@@ -1,0 +1,22 @@
+# Which model handles which task. Any LiteLLM model string works:
+#   anthropic/<model>, openai/<model>, gemini/<model>, ...
+# Set the matching API key in .env (ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY).
+# Model names below are examples: replace them with models you have access to.
+default:
+  model: anthropic/claude-haiku-5-5
+  temperature: 0.0
+tasks:
+  intent_router:
+    model: anthropic/claude-haiku-5-5
+    fallback: gemini/gemini-flash-latest
+  memory_extraction:
+    model: anthropic/claude-haiku-5-5
+    fallback: gemini/gemini-flash-latest
+  resume_parsing:
+    model: anthropic/claude-sonnet-5-5
+    fallback: openai/gpt-latest
+  job_extraction:
+    model: anthropic/claude-haiku-5-5
+  job_matching:
+    model: anthropic/claude-sonnet-5-5
+    fallback: openai/gpt-latest

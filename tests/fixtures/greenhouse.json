@@ -1,0 +1,33 @@
+{
+  "jobs": [
+    {
+      "id": 4471223,
+      "title": "Senior Data Engineer",
+      "updated_at": "2026-11-20T10:00:00-05:00",
+      "first_published": "2026-11-18T09:00:00-05:00",
+      "location": {"name": "Dubai, United Arab Emirates"},
+      "absolute_url": "https://boards.greenhouse.io/acme/jobs/4471223",
+      "departments": [{"name": "Data Platform"}],
+      "content": "&lt;p&gt;Build our data platform.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Python and Spark&lt;/li&gt;&lt;li&gt;Kafka streaming&lt;/li&gt;&lt;li&gt;Airflow&lt;/li&gt;&lt;/ul&gt;"
+    },
+    {
+      "id": 4471224,
+      "title": "Account Executive, Enterprise Sales",
+      "updated_at": "2026-11-21T10:00:00-05:00",
+      "location": {"name": "Dubai, United Arab Emirates"},
+      "absolute_url": "https://boards.greenhouse.io/acme/jobs/4471224",
+      "departments": [{"name": "Sales"}],
+      "content": "&lt;p&gt;Sell our product to enterprises. Quota-carrying role.&lt;/p&gt;"
+    },
+    {
+      "id": 4471225,
+      "title": "Machine Learning Engineer",
+      "updated_at": "2026-11-22T10:00:00-05:00",
+      "location": {"name": "London, United Kingdom"},
+      "absolute_url": "https://boards.greenhouse.io/acme/jobs/4471225",
+      "departments": [{"name": "AI"}],
+      "content": "&lt;p&gt;Train models in Python. We are unable to sponsor visas.&lt;/p&gt;"
+    }
+  ],
+  "meta": {"total": 3}
+}

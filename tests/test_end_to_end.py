@@ -1,0 +1,184 @@
+"""Full chat flow with fakes for the AI model, the database and the job sites."""
+from datetime import datetime, timezone
+
+from app.agents.discovery.providers import greenhouse_url
+from app.models.messages import Attachment, InboundMessage
+
+from .conftest import load_fixture
+from .helpers import build_system, cand
+
+RESUME_PROFILE = {
+    "full_name": "Aisha Khan", "email": "aisha.khan@example.com", "phone": "+971 50 123 4567",
+    "current_city": "Dubai", "current_country": "AE",
+    "headline": "Senior Data Engineer, 7 years in fintech", "total_years_experience": 7,
+    "roles": [{"title": "Senior Data Engineer", "company": "Example Pay", "start": "2022-03", "end": "present",
+               "highlights": ["Built a Kafka + Spark streaming pipeline"]}],
+    "education": [{"degree": "B.Tech Computer Science", "institution": "NIT", "year": "2017"}],
+    "skills": ["Python", "SQL", "Spark", "Kafka", "Airflow"],
+    "linkedin_url": "linkedin.com/in/aisha-khan-example",
+}
+
+
+def match_scorer(system, user):
+    strong = "Title: Senior Data Engineer" in user
+    n = 9 if strong else 3
+    return {"subscores": {k: n for k in ("skills", "seniority", "title", "domain", "location", "preferences")},
+            "missing_must_haves": [], "reasons": ["7 years of Spark/Kafka matches the role"] if strong else [], "gaps": []}
+
+
+def msg(text="", **kw):
+    return InboundMessage(channel="test", external_user_id="42", text=text, **kw)
+
+
+def tap(data):
+    return InboundMessage(channel="test", external_user_id="42", callback_data=data)
+
+
+async def test_full_phase1_flow():
+    s = build_system({greenhouse_url("acme"): load_fixture("greenhouse.json")})
+    s.llm.on("resume_parsing", lambda sys_, user: RESUME_PROFILE).on("job_matching", match_scorer)
+    s.extractor.when(
+        "residence",
+        cand("work_auth.status", "resident visa", scope={"level": "country", "ref": "AE"}),
+        cand("availability.notice_period_days", "1 month"),
+        cand("comp.expected_salary", "30k AED per month"),
+        cand("prefs.target_titles", ["Data Engineer", "Senior Data Engineer"], proposed_type="PREFERENCE"),
+    ).when(
+        "dubai or remote",
+        cand("prefs.target_locations", ["Dubai", "Remote"], proposed_type="PREFERENCE"),
+        cand("prefs.work_mode", ["onsite", "hybrid", "remote"], proposed_type="PREFERENCE"),
+    )
+    o, sent = s.orchestrator, s.sender
+
+    # 1. greeting → asks for resume
+    await o.handle(msg("hello"))
+    assert "send me your resume" in sent.texts()[-1]
+
+    # 2. resume upload → summary + confirm buttons
+    sent.clear()
+    resume = load_fixture("resume.txt").encode()
+    await o.handle(msg(attachments=[Attachment(file_name="aisha.txt", data=resume)]))
+    summary = sent.sent[-1][1]
+    assert "Aisha Khan" in summary.text and summary.buttons[0][0].data == "res_ok"
+    assert await s.memory.value((await s.store.list_users())[0].id, "contact.email") == "aisha.khan@example.com"
+
+    # 3. confirm → first batch of onboarding questions (resume already covered name/email/phone/city/linkedin)
+    sent.clear()
+    await o.handle(tap("res_ok"))
+    questions = sent.texts()[-1]
+    assert "work authorization" in questions and "notice period" in questions and "expected salary" in questions
+    assert "LinkedIn" not in questions and "email" not in questions
+
+    # 4. answer in one message → receipts for sensitive values, then the remaining questions
+    sent.clear()
+    await o.handle(msg("UAE residence visa, notice 1 month, expect 30k AED per month, Data Engineer roles"))
+    texts = sent.texts()
+    assert any("Saved: expected salary = 30,000 AED/month" in t for t in texts)
+    assert "Where do you want to work" in texts[-1] and "work modes" in texts[-1]
+
+    # 5. last answers → profile complete
+    sent.clear()
+    await o.handle(msg("Dubai or remote, any work mode is fine"))
+    assert "profile is ready" in sent.texts()[-1]
+    uid = (await s.store.list_users())[0].id
+    assert await s.memory.missing_required(uid) == []
+
+    # 6. add a company → scan → digest with only the real match
+    sent.clear()
+    await o.handle(msg("Acme - https://boards.greenhouse.io/acme"))
+    await o.wait_background()
+    texts = sent.texts()
+    assert "Added: Acme" in texts[0]
+    assert any(t.startswith("🎯 1 new match at Acme") for t in texts)
+    card = next(m for _, m in sent.sent if "Senior Data Engineer" in m.text and m.buttons)
+    assert "90/100" in card.text and "Spark/Kafka" in card.text
+    assert not any("Account Executive" in t for t in texts)  # filtered by relevance
+    assert not any("London" in t for t in texts)  # filtered by location
+
+    # 7. skip with a reason → episode stored
+    apply_btn, skip_btn, det_btn = card.buttons[0]
+    sent.clear()
+    await o.handle(tap(det_btn.data))
+    assert "Build our data platform" in sent.texts()[-1]
+    await o.handle(tap(skip_btn.data))
+    why = sent.sent[-1][1].buttons[0][0].data
+    await o.handle(tap(why))
+    episodes = [m.text for m in s.store.memories.values() if m.type.value == "EPISODE"]
+    assert any(e.startswith("Skipped Senior Data Engineer at Acme: Too junior") for e in episodes)
+
+    # 8. rescan finds nothing new → no duplicate notifications
+    sent.clear()
+    await o.handle(msg("/scan"))
+    await o.wait_background()
+    assert "no new matching roles" in sent.texts()[-1]
+
+    # 9. /memory hides salary, /memory show salary reveals it
+    sent.clear()
+    await o.handle(msg("/memory"))
+    assert "30,000" not in sent.texts()[-1] and "Aisha Khan" in sent.texts()[-1]
+    await o.handle(msg("/memory show salary"))
+    assert "30,000 AED/month" in sent.texts()[-1]
+
+    # 10. a password typed in chat is refused and never reaches the model
+    sent.clear()
+    await o.handle(msg("my workday password is Hunter22!"))
+    assert "did not save it" in sent.texts()[0]
+    assert all("Hunter22" not in call[2] for call in s.llm.calls)
+
+
+async def test_company_links_before_onboarding_wait_for_profile():
+    s = build_system()
+    await s.orchestrator.handle(msg("/start"))
+    s.sender.clear()
+    await s.orchestrator.handle(msg("Beta - https://jobs.lever.co/beta"))
+    assert "once your profile is complete" in s.sender.texts()[-1]
+    assert s.http.calls == []  # not scanned yet
+
+
+async def test_personal_links_are_not_treated_as_companies():
+    s = build_system()
+    s.extractor.when("linkedin", cand("links.linkedin", "https://linkedin.com/in/me"))
+    await s.orchestrator.handle(msg("/start"))
+    await s.orchestrator.handle(msg("my linkedin is https://linkedin.com/in/me"))
+    assert await s.store.list_companies((await s.store.list_users())[0].id) == []
+
+
+async def test_quiet_hours_hold_digests_but_not_replies():
+    s = build_system(quiet_start=22, quiet_end=8)
+    user = await s.store.get_or_create_user("test", "42")
+    from app.models.messages import OutboundMessage
+    late = datetime(2026, 12, 1, 20, 0, tzinfo=timezone.utc)  # 00:00 in Dubai
+    sent_now = await s.concierge.send(user, OutboundMessage(text="digest"), now=late)
+    assert not sent_now and s.sender.sent == []
+    await s.concierge.reply(user, OutboundMessage(text="direct reply"))
+    assert s.sender.texts() == ["direct reply"]
+    assert await s.concierge.flush_outbox(now=late) == 0
+    morning = datetime(2026, 12, 2, 4, 1, tzinfo=timezone.utc)  # 08:01 Dubai
+    assert await s.concierge.flush_outbox(now=morning) == 1
+    assert s.sender.texts()[-1] == "digest"
+
+
+async def test_forget_everything_requires_confirmation():
+    s = build_system()
+    s.extractor.when("city", cand("location.current_city", "Dubai"))
+    await s.orchestrator.handle(msg("/start"))
+    await s.orchestrator.handle(msg("my city is Dubai"))
+    await s.orchestrator.handle(msg("/forget everything"))
+    assert s.sender.sent[-1][1].buttons  # asks first
+    assert s.store.memories
+    await s.orchestrator.handle(tap("forget_all:y"))
+    assert not [m for m in s.store.memories.values()]
+
+
+async def test_budget_limit_is_reported_not_swallowed():
+    from app.llm.gateway import BudgetExceeded
+
+    s = build_system()
+
+    def over_budget(system, user):
+        raise BudgetExceeded("Monthly LLM budget of $30.00 reached ($30.10).")
+
+    s.llm.on("memory_extraction", over_budget)
+    await s.orchestrator.handle(msg("/start"))
+    await s.orchestrator.handle(msg("my notice period is 30 days"))
+    assert "budget" in s.sender.texts()[-1]
