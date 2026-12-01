@@ -39,7 +39,7 @@ You need: Docker Desktop, a Telegram account, a free MongoDB Atlas account, and 
    docker compose run --rm bot python -m app.tools.genkey   # paste the output into MEMORY_ENCRYPTION_KEY
    ```
    Keep a copy of `MEMORY_ENCRYPTION_KEY` somewhere safe: without it, encrypted values (salary, visa…) can't be read.
-4. **Pick your AI models.** Edit `app/llm/config.yaml` so every task uses a model you have a key for. One provider is enough: for example, set every task to an Anthropic model if you only have `ANTHROPIC_API_KEY`.
+4. **Pick your AI model.** In `.env`, set `LLM_MODEL` to one model you have a key for, e.g. `LLM_MODEL=gemini/gemini-flash-latest` with `GEMINI_API_KEY`. (For per-task models, leave it empty and edit `app/llm/config.yaml`.)
 5. **Check, then start.**
    ```bash
    docker compose run --rm bot python -m app.main --check   # verifies config + database

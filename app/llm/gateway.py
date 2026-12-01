@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -76,6 +77,47 @@ def load_task_config(path: Path | None = None) -> tuple[TaskConfig, dict[str, Ta
 
 JSON_INSTRUCTION = "\n\nRespond with a single JSON object only. No prose, no code fences."
 
+# Which environment variable holds the API key for each LiteLLM provider prefix.
+PROVIDER_KEYS = {
+    "anthropic": ("ANTHROPIC_API_KEY",),
+    "openai": ("OPENAI_API_KEY",),
+    "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+    "groq": ("GROQ_API_KEY",),
+    "mistral": ("MISTRAL_API_KEY",),
+    "deepseek": ("DEEPSEEK_API_KEY",),
+    "openrouter": ("OPENROUTER_API_KEY",),
+}
+
+
+def has_key_for(model: str, env: dict[str, str] | None = None) -> bool:
+    """True if the API key for this model's provider is set (unknown providers are assumed OK)."""
+    env = os.environ if env is None else env
+    provider = model.split("/", 1)[0] if "/" in model else "openai"
+    names = PROVIDER_KEYS.get(provider)
+    return names is None or any(env.get(n) for n in names)
+
+
+def apply_overrides(default: TaskConfig, tasks: dict[str, TaskConfig], env: dict[str, str] | None = None) -> tuple[TaskConfig, dict[str, TaskConfig]]:
+    """LLM_MODEL in .env replaces every task's model (simplest setup: one provider, one model).
+    LLM_FALLBACK_MODEL optionally sets a backup model for every task."""
+    env = os.environ if env is None else env
+    model = env.get("LLM_MODEL", "").strip()
+    fallback = env.get("LLM_FALLBACK_MODEL", "").strip() or None
+    if not model:
+        return default, tasks
+    default = TaskConfig(model=model, fallback=fallback, temperature=default.temperature)
+    tasks = {name: TaskConfig(model=model, fallback=fallback, temperature=t.temperature) for name, t in tasks.items()}
+    return default, tasks
+
+
+def missing_keys(default: TaskConfig, tasks: dict[str, TaskConfig], env: dict[str, str] | None = None) -> list[str]:
+    """Tasks whose primary model has no API key configured (for `--check`)."""
+    problems = []
+    for name, cfg in {"default": default, **tasks}.items():
+        if not has_key_for(cfg.model, env):
+            problems.append(f"task {name}: model {cfg.model} needs its API key in .env (or set LLM_MODEL)")
+    return problems
+
 
 class LiteLLMGateway:
     """Production gateway built on LiteLLM (imported lazily)."""
@@ -83,7 +125,7 @@ class LiteLLMGateway:
     def __init__(self, store, monthly_budget_usd: float, config_path: Path | None = None) -> None:
         self.store = store
         self.monthly_budget_usd = monthly_budget_usd
-        self.default, self.tasks = load_task_config(config_path)
+        self.default, self.tasks = apply_overrides(*load_task_config(config_path))
 
     def _cfg(self, task: str) -> TaskConfig:
         return self.tasks.get(task, self.default)
@@ -98,11 +140,15 @@ class LiteLLMGateway:
     async def json(self, task: str, system: str, user: str) -> dict[str, Any]:
         import litellm  # lazy: keeps tests free of the dependency
 
+        litellm.drop_params = True  # silently drop settings a model doesn't support (e.g. temperature)
         await self._check_budget()
         cfg = self._cfg(task)
         messages = [{"role": "system", "content": system + JSON_INSTRUCTION}, {"role": "user", "content": user}]
         last_error: Exception | None = None
-        for model in [m for m in (cfg.model, cfg.fallback) if m]:
+        models = [m for m in (cfg.model, cfg.fallback) if m and has_key_for(m)]
+        if not models:
+            raise LLMError(f"No API key configured for {cfg.model}. Set LLM_MODEL in .env to a model you have a key for.")
+        for model in models:
             for attempt in range(2):  # one retry for malformed JSON
                 try:
                     resp = await litellm.acompletion(model=model, messages=messages, temperature=cfg.temperature)

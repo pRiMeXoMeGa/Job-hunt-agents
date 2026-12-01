@@ -20,7 +20,7 @@ from app.channels.telegram import TelegramChannel
 from app.config import Settings
 from app.db.crypto import FieldCipher
 from app.db.mongo import MongoStore
-from app.llm.gateway import LiteLLMGateway
+from app.llm.gateway import LiteLLMGateway, apply_overrides, load_task_config, missing_keys
 from app.memory.manager import MemoryManager
 from app.orchestrator.orchestrator import Orchestrator
 from app.runtime.scheduler import PeriodicJob, Scheduler
@@ -47,6 +47,8 @@ def build(settings: Settings, sender) -> tuple[MongoStore, Orchestrator, Concier
 async def amain(check_only: bool = False) -> int:
     settings = Settings.from_env()
     problems = settings.validate_for_run()
+    llm_default, llm_tasks = apply_overrides(*load_task_config(Path(settings.llm_config_path) if settings.llm_config_path else None))
+    problems += missing_keys(llm_default, llm_tasks)
     if problems:
         print("Configuration problems:\n- " + "\n- ".join(problems), file=sys.stderr)
         return 2
@@ -56,7 +58,7 @@ async def amain(check_only: bool = False) -> int:
     await store.ping()
     await store.init_indexes()
     if check_only:
-        print("✅ Configuration OK and MongoDB reachable.")
+        print(f"✅ Configuration OK and MongoDB reachable. AI model: {llm_default.model}")
         return 0
 
     channel.register(orchestrator)

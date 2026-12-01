@@ -91,3 +91,19 @@ async def test_scheduler_runs_and_survives_errors():
     await asyncio.sleep(0.08)
     await sched.stop()
     assert runs.count("ok") >= 2 and runs.count("boom") >= 2
+
+
+def test_llm_model_override_and_key_checks():
+    from app.llm.gateway import apply_overrides, has_key_for, missing_keys
+
+    default, tasks = load_task_config()
+    env = {"GEMINI_API_KEY": "x", "LLM_MODEL": "gemini/gemini-flash-latest"}
+    d2, t2 = apply_overrides(default, tasks, env)
+    assert d2.model == "gemini/gemini-flash-latest"
+    assert all(t.model == "gemini/gemini-flash-latest" and t.fallback is None for t in t2.values())
+    assert missing_keys(d2, t2, env) == []
+    # without the override, Anthropic/OpenAI tasks are flagged when only Gemini is set
+    assert missing_keys(default, tasks, {"GEMINI_API_KEY": "x"})
+    assert has_key_for("gemini/x", {"GOOGLE_API_KEY": "y"})
+    assert not has_key_for("openai/gpt-4o-mini", {})
+    assert has_key_for("ollama/llama3", {})  # unknown provider: assume OK
