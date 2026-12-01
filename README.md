@@ -69,7 +69,7 @@ The tests use stand-ins for the AI model, the database and the job sites, so the
 | 06 | [Channels and Costs](docs/06-channels-and-costs.md) | Telegram vs WhatsApp vs Slack pricing, running cost estimate |
 | 07 | [Security and Guardrails](docs/07-security-and-guardrails.md) | Threat model, honesty rules, human-in-the-loop points |
 | 08 | [Roadmap](docs/08-roadmap.md) | Phases, exit criteria, proposed repo layout |
-| 09 | [Phase 1 Notes](docs/09-phase-1-notes.md) | What was built, deviations from the design, what still needs a live check |
+| 09 | [Phase 1 Notes](docs/09-phase-1-notes.md) | What was built, chat commands, improvements after the first live run, deviations, what still needs a live check |
 
 ## Proposed stack
 

@@ -34,12 +34,12 @@ erDiagram
 | `memory_events` | Audit log of every memory op | `op: ADD / SUPERSEDE / MERGE / NOOP / CONFLICT / DROPPED / FORGET / UNDO`, `memory_id`, `source`, `reason` | `user_id + ts` |
 | `schema_registry` | Canonical keys, aliases, sensitivity | `key`, `type`, `sensitivity`, `aliases[]`, `alias_embeddings[]` | `key` unique, vector index on aliases |
 | `companies` | Tracked companies | `name`, `careers_url`, `domain`, `ats: {vendor, board_token}`, `last_scan`, `scan_status` | `user_id + domain` unique |
-| `jobs` | Normalized postings. Jobs older than your `/maxage` window are kept as **slim** records (no description) unless you were shown them | `company_id`, `ats_job_id`, `hash`, `title`, `location`, `remote`, `description`, `apply_url`, `posted_at`, `status: open / closed`, `embedding[]` | `company_id + hash` unique, `status`, vector index |
+| `jobs` | Normalized postings. Includes `posted_at` and `salary` (min, max, currency, period or the employer's text). Jobs older than your `/maxage` window are kept as **slim** records (no description) unless you were shown them | `company_id`, `ats_job_id`, `hash`, `title`, `location`, `remote`, `description`, `apply_url`, `posted_at`, `status: open / closed`, `embedding[]` | `company_id + hash` unique, `status`, vector index |
 | `matches` | Fit results | `job_id`, `score`, `label`, `reasons[]`, `gaps[]`, `model`, `rubric_version` | `user_id + score`, `job_id` unique per user |
 | `applications` | Lifecycle + packet + evidence | `match_id`, `status` (see state machine), `packet`, `approvals[]`, `evidence{screenshots[], confirmation}`, `attempts[]` | `user_id + status`, `job_id` unique (one application per job) |
 | `pending_questions` | Info requests to you | `canonical_key?`, `question_text`, `application_ids[]`, `status: open / answered / expired`, `asked_at` | `user_id + status`, `canonical_key + status` |
 | `ats_playbooks` | Procedural memory per ATS / domain | `vendor`, `domain`, `form_selectors`, `quirks[]`, `success_rate` | `domain` unique |
-| `llm_usage` | Cost tracking | `task`, `model`, `tokens_in/out`, `usd`, `ts` | `ts`, `task` |
+| `llm_usage` | Cost tracking (`/cost`, per-run cost lines) | `task`, `model`, `tokens_in/out`, `usd`, `priced`, `at` | `ts`, `task` |
 | `checkpoints` | LangGraph short-term state (MongoDB checkpointer) | managed by the library | managed, TTL on stale threads |
 | GridFS `files` | Resumes, screenshots, confirmations | | |
 
