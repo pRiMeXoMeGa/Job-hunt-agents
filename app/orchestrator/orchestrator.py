@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from typing import Callable
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -17,6 +18,7 @@ from app.agents.concierge import Concierge, job_details, skip_reason_prompt, SKI
 from app.agents.discovery.agent import DiscoveryAgent
 from app.agents.discovery.ats import detect, domain_of
 from app.agents.matching.agent import MatchingAgent
+from app.agents.matching.filters import title_relevant
 from app.agents.profile_agent import ProfileAgent, ResumeError
 from app.db.store import Store, User
 from app.llm.gateway import BudgetExceeded, LLMError
@@ -516,30 +518,16 @@ class Orchestrator:
             all_matches = await self.store.list_matches(user.id, ("new", "notified", "skipped", "shortlisted"))
             scored = {m.job_id for m in all_matches}
             shown = {m.job_id for m in all_matches if m.label in ("strong", "good", "stretch")}  # keep their details
-            for cid in company_ids:
-                company = await self.store.get_company(cid)
-                name = company.name if company else cid
-                result = await self.discovery.discover(cid, max_age_days=days, keep_full=shown)
-                if result.status != "ok":
-                    notes.append(f"• {result.message}")
-                    lines.append(f"• {name}: couldn't read ⚠️")
-                    continue
-                # New or edited jobs, plus stored jobs that were never scored (e.g. after widening /maxage).
-                candidates = list(dict.fromkeys(
-                    result.new_job_ids + result.changed_job_ids
-                    + [j.id for j in await self.store.list_jobs(cid, status="open") if j.id not in scored and not j.slim]
-                ))
-                candidates = [jid for jid in candidates if jid not in scored or jid in result.changed_job_ids]
-                job_ids, _too_old = await self._recent_only(user, candidates)
-                matches = await self.matching.match_jobs(user.id, job_ids) if job_ids else []
-                good = 0
-                for m in matches:
-                    if m.status == "new" and m.label in ("strong", "good", "stretch"):
-                        job = await self.store.get_job(m.job_id)
-                        if job:
-                            all_pairs.append((job, m))
-                            good += 1
-                lines.append(self._summary_line(name, result.total_open, len(job_ids), matches, good, days))
+            prefs = await self.memory.get_preferences(user.id)
+            skills = await self.memory.value(user.id, "skills.core") or []
+
+            def title_ok(title: str) -> bool:
+                return title_relevant(title, prefs.target_titles, skills)
+
+            try:
+                await self._scan_each(user, company_ids, days, shown, scored, title_ok, notes, lines, all_pairs)
+            finally:
+                await self.discovery.aclose()  # closes the background browser, if one was started
             fresh_user = await self.store.get_user(user.id) or user
             said = False
             if all_pairs:
@@ -553,6 +541,36 @@ class Orchestrator:
                 await self.concierge.send(fresh_user, OutboundMessage(text="Some companies couldn't be read yet:\n" + "\n".join(notes)))
                 said = True
             return said
+
+    async def _scan_each(self, user: User, company_ids: list[str], days: int, shown: set[str], scored: set[str],
+                         title_ok: Callable[[str], bool], notes: list[str], lines: list[str], all_pairs: list) -> None:
+        for cid in company_ids:
+            company = await self.store.get_company(cid)
+            name = company.name if company else cid
+            result = await self.discovery.discover(cid, max_age_days=days, keep_full=shown, title_ok=title_ok)
+            if result.status != "ok":
+                notes.append(f"• {result.message}")
+                lines.append(f"• {name}: couldn't read ⚠️")
+                continue
+            # New or edited jobs, plus stored jobs that were never scored (e.g. after widening /maxage).
+            candidates = list(dict.fromkeys(
+                result.new_job_ids + result.changed_job_ids
+                + [j.id for j in await self.store.list_jobs(cid, status="open") if j.id not in scored and not j.slim]
+            ))
+            candidates = [jid for jid in candidates if jid not in scored or jid in result.changed_job_ids]
+            job_ids, _too_old = await self._recent_only(user, candidates)
+            matches = await self.matching.match_jobs(user.id, job_ids) if job_ids else []
+            good = 0
+            for m in matches:
+                if m.status == "new" and m.label in ("strong", "good", "stretch"):
+                    job = await self.store.get_job(m.job_id)
+                    if job:
+                        all_pairs.append((job, m))
+                        good += 1
+            line = self._summary_line(name, result.total_open, len(job_ids), matches, good, days)
+            if result.deferred:
+                line += f" · {result.deferred} more to read next scan"
+            lines.append(line)
 
     @staticmethod
     def _summary_line(name: str, total: int, recent: int, matches: list, good: int, days: int) -> str:
@@ -574,14 +592,15 @@ class Orchestrator:
         return int(user.get("max_job_age_days") or self.max_job_age_days)
 
     async def _recent_only(self, user: User, job_ids: list[str]) -> tuple[list[str], int]:
-        """Keep jobs posted within the last N days. Jobs without a posting date are kept."""
+        """Keep jobs posted within the last N days (or, without a posting date, first seen within them)."""
         cutoff = utcnow() - timedelta(days=self._max_age(user))
         keep, too_old = [], 0
         for jid in job_ids:
             job = await self.store.get_job(jid)
-            if job is None:
+            if job is None or job.slim:  # slim: unrelated title or too old, details not kept
                 continue
-            if job.posted_at is not None and job.posted_at < cutoff:
+            # No posting date given: count from the day the job was first seen.
+            if (job.posted_at or job.first_seen_at) < cutoff:
                 too_old += 1
                 continue
             keep.append(jid)

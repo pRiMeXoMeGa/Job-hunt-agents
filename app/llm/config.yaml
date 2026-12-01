@@ -15,8 +15,12 @@ tasks:
   resume_parsing:
     model: anthropic/claude-sonnet-5-5
     fallback: openai/gpt-latest
-  job_extraction:
+  job_listing:          # custom careers sites: find the jobs on a page
     model: anthropic/claude-haiku-5-5
+    fallback: gemini/gemini-flash-latest
+  job_extraction:       # custom careers sites: read one job page
+    model: anthropic/claude-haiku-5-5
+    fallback: gemini/gemini-flash-latest
   job_matching:
     model: anthropic/claude-sonnet-5-5
     fallback: openai/gpt-latest

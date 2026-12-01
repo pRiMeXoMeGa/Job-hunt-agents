@@ -9,6 +9,7 @@ services:
     build: .
     env_file: .env
     restart: unless-stopped
+    init: true   # cleans up background-browser processes after each scan
     # Only used when TELEGRAM_MODE=webhook (cloud hosting)
     # ports:
     #   - "8080:8080"

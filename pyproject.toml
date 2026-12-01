@@ -19,6 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+browser = ["playwright>=1.49"]   # background browser for careers sites that need JavaScript
 
 [project.scripts]
 jobhunt = "app.main:run"

@@ -13,6 +13,8 @@ from pathlib import Path
 
 from app.agents.concierge import Concierge
 from app.agents.discovery.agent import DiscoveryAgent
+from app.agents.discovery.browser import PlaywrightBrowser, browser_available
+from app.agents.discovery.custom import CustomSiteReader
 from app.agents.discovery.http import UrllibHttp
 from app.agents.matching.agent import MatchingAgent, MatchSettings
 from app.agents.profile_agent import ProfileAgent
@@ -32,12 +34,15 @@ def build(settings: Settings, sender) -> tuple[MongoStore, Orchestrator, Concier
     store = MongoStore(settings.mongodb_uri, settings.mongodb_db, FieldCipher(settings.memory_encryption_key))
     llm = LiteLLMGateway(store, settings.llm_monthly_budget_usd, Path(settings.llm_config_path) if settings.llm_config_path else None)
     memory = MemoryManager(store, llm)
+    http = UrllibHttp()
     concierge = Concierge(store, sender, tz=settings.timezone, quiet_start=settings.quiet_hours_start,
                           quiet_end=settings.quiet_hours_end, digest_max=settings.digest_max_items)
     orchestrator = Orchestrator(
         store, memory, concierge,
         ProfileAgent(store, llm, memory),
-        DiscoveryAgent(store, UrllibHttp()),
+        DiscoveryAgent(store, http, CustomSiteReader(
+            http, llm, PlaywrightBrowser() if settings.browser_enabled and browser_available() else None,
+            max_new_jobs=settings.custom_site_max_new_jobs)),
         MatchingAgent(store, llm, memory, MatchSettings(settings.match_show_threshold, settings.show_stretch_matches)),
         rescan_hours=settings.rescan_hours,
         max_job_age_days=settings.max_job_age_days,
@@ -62,6 +67,13 @@ async def amain(check_only: bool = False) -> int:
     await store.init_indexes()
     if check_only:
         print(f"✅ Configuration OK and MongoDB reachable. AI model: {llm_default.model}")
+        if not settings.browser_enabled:
+            print("ℹ️ Background browser is off (BROWSER_ENABLED=false): JavaScript-only careers sites can't be read.")
+        elif not browser_available():
+            print("⚠️ Background browser not installed: run `pip install '.[browser]' && playwright install chromium`"
+                  " (the Docker image already includes it).")
+        else:
+            print("✅ Background browser available for custom careers sites.")
         return 0
 
     channel.register(orchestrator)

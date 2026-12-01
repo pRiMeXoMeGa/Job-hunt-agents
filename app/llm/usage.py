@@ -120,7 +120,8 @@ TASK_NAMES = {
     "memory_extraction": "Remembering chat details",
     "resume_parsing": "Reading resumes",
     "job_matching": "Scoring jobs",
-    "job_extraction": "Reading careers pages",
+    "job_listing": "Finding jobs on careers sites",
+    "job_extraction": "Reading job pages",
     "intent_router": "Understanding commands",
 }
 

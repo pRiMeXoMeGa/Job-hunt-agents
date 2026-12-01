@@ -50,6 +50,10 @@ class Settings(BaseModel):
     show_stretch_matches: bool = False
     digest_max_items: int = 8
 
+    # Custom careers sites (Phase 3)
+    browser_enabled: bool = True       # background browser for pages that need JavaScript
+    custom_site_max_new_jobs: int = 15  # job pages read per company per scan (the rest wait for the next scan)
+
     # LLM
     llm_config_path: str = ""  # optional override of app/llm/config.yaml
     llm_monthly_budget_usd: float = 30.0
@@ -80,6 +84,8 @@ class Settings(BaseModel):
             llm_config_path=env.get("LLM_CONFIG_PATH", ""),
             llm_monthly_budget_usd=float(env.get("LLM_MONTHLY_BUDGET_USD", 30)),
             show_run_cost=env.get("SHOW_RUN_COST", "true").lower() != "false",
+            browser_enabled=env.get("BROWSER_ENABLED", "true").lower() != "false",
+            custom_site_max_new_jobs=int(env.get("CUSTOM_SITE_MAX_NEW_JOBS", 15)),
         )
 
     def validate_for_run(self) -> list[str]:

@@ -48,7 +48,7 @@ You need: Docker Desktop, a Telegram account, a free MongoDB Atlas account, and 
    ```
 6. **Say hi.** Open your bot in Telegram and send `/start`. Send your resume, answer a few questions, then send companies like `Careem - https://careers.careem.com`.
 
-**Phase 1 can read jobs from Greenhouse, Lever and Ashby job boards**, including when a company's own careers page embeds one. Other careers sites (Workday, custom pages) are listed as "arrives in Phase 3".
+**The bot reads jobs from Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee and Personio job boards**, including when a company's own careers page embeds one. **Other careers pages are read with a background browser and the AI** (see [10](docs/10-custom-careers-sites.md)). Workday isn't read yet.
 
 ### Running the tests
 
@@ -70,6 +70,7 @@ The tests use stand-ins for the AI model, the database and the job sites, so the
 | 07 | [Security and Guardrails](docs/07-security-and-guardrails.md) | Threat model, honesty rules, human-in-the-loop points |
 | 08 | [Roadmap](docs/08-roadmap.md) | Phases, exit criteria, proposed repo layout |
 | 09 | [Phase 1 Notes](docs/09-phase-1-notes.md) | What was built, chat commands, improvements after the first live run, deviations, what still needs a live check |
+| 10 | [Custom Careers Sites](docs/10-custom-careers-sites.md) | Phase 3 part 1: more job boards (Workable, SmartRecruiters, Recruitee, Personio), background browser, AI reading of custom careers pages |
 
 ## Proposed stack
 

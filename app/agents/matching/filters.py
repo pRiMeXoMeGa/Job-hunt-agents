@@ -123,3 +123,18 @@ def clearly_unrelated(job: JobPosting, target_titles: list[str], skills: list[st
         return False
     title_sim, skill_hits = overlap_signal(job, target_titles, skills)
     return title_sim == 0.0 and skill_hits < 2
+
+
+_GENERIC_TITLE_WORDS = {"senior", "sr", "junior", "jr", "staff", "principal", "lead", "head", "of", "and", "the",
+                        "i", "ii", "iii", "iv", "&", "-", "/", "intern", "associate", "remote", "hybrid"}
+
+
+def title_relevant(title: str, target_titles: list[str], skills: list[str]) -> bool:
+    """Loose check on a job title alone, used to decide whether a custom-site job page is worth opening."""
+    if not target_titles and not skills:
+        return True
+    words = _words(title) - _GENERIC_TITLE_WORDS
+    for t in target_titles:
+        if words & (_words(t) - _GENERIC_TITLE_WORDS):
+            return True
+    return any(s and _contains_word(title, s) for s in skills)

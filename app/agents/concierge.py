@@ -48,7 +48,10 @@ def posted_label(posted_at: datetime | None, now: datetime | None = None, tz: st
 
 
 def facts_lines(job: JobPosting, now: datetime | None = None, tz: str = "Asia/Dubai") -> list[str]:
-    lines = [f"🗓 {posted_label(job.posted_at, now, tz)}"]
+    if job.posted_at is None and job.first_seen_at is not None:
+        lines = [f"🗓 {posted_label(job.first_seen_at, now, tz).replace('Posted', 'First seen')} (no date on the site)"]
+    else:
+        lines = [f"🗓 {posted_label(job.posted_at, now, tz)}"]
     if job.salary is not None and job.salary.display():
         lines.append(f"💰 {job.salary.display()}")
     return lines

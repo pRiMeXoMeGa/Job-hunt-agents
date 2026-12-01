@@ -119,9 +119,10 @@ async def test_unsupported_and_failures_are_reported():
     agent = DiscoveryAgent(store, http)
     wd = await _company(store, "https://acme.wd3.myworkdayjobs.com/careers", "WD")
     r = await agent.discover(wd.id)
-    assert r.status == "unsupported" and "Phase 3" in r.message
+    assert r.status == "unsupported" and "Workday" in r.message
     custom = await _company(store, "https://jobs.example.com", "Custom")
-    assert (await agent.discover(custom.id)).status == "unsupported"
+    r = await agent.discover(custom.id)
+    assert r.status == "failed" and "no AI model" in r.message
     down = await _company(store, "https://boards.greenhouse.io/down", "Down")
     r = await agent.discover(down.id)
     assert r.status == "failed" and (await store.get_company(down.id)).scan_status == "failed"

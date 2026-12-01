@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field
 from .common import new_id, utcnow
 
 AtsVendor = Literal[
-    "greenhouse", "lever", "ashby", "workable", "smartrecruiters", "workday", "recruitee", "unknown"
+    "greenhouse", "lever", "ashby", "workable", "smartrecruiters", "workday", "recruitee", "personio",
+    "custom", "unknown"
 ]
 
 
@@ -28,6 +29,9 @@ class Company(BaseModel):
     last_scan_at: datetime | None = None
     scan_status: Literal["never", "ok", "unsupported", "failed"] = "never"
     scan_note: str = ""
+    # Custom careers sites: last listing seen, so an unchanged page needs no AI call.
+    page_hash: str = ""
+    page_jobs: list[dict] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=utcnow)
 
 

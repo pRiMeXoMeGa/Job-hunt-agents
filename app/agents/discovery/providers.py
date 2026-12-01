@@ -31,6 +31,8 @@ class RawPosting:
     posted_at: datetime | None
     country_hint: str | None = None
     salary: SalaryRange | None = None
+    keep: bool = False       # custom sites: already stored and unchanged; just mark it as still open
+    slim_only: bool = False  # custom sites: title unrelated to your targets, so details weren't fetched
 
 
 def html_to_text(fragment: str) -> str:
@@ -61,7 +63,8 @@ def _ts(value: Any) -> datetime | None:
     try:
         if isinstance(value, (int, float)):
             return datetime.fromtimestamp(value / 1000 if value > 1e11 else value, tz=timezone.utc)
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)  # plain dates count as UTC
     except (ValueError, OSError):
         return None
 
@@ -237,6 +240,144 @@ def parse_ashby(data: dict[str, Any]) -> list[RawPosting]:
             country_hint=addr.get("addressCountry"),
         ))
         out[-1].salary = _ashby_salary(j) or salary_from_text(out[-1].description)
+    return out
+
+
+# --- Workable -----------------------------------------------------------------
+def workable_url(token: str) -> str:
+    return f"https://apply.workable.com/api/v1/widget/accounts/{quote(token)}?details=true"
+
+
+def parse_workable(data: dict[str, Any]) -> list[RawPosting]:
+    out = []
+    for j in data.get("jobs", []):
+        locs = [l for l in j.get("locations") or [] if not l.get("hidden")]
+        first = locs[0] if locs else {"city": j.get("city"), "region": j.get("state"), "country": j.get("country")}
+        loc = ", ".join(x for x in (first.get("city"), first.get("region"), first.get("country")) if x)
+        mode = _mode(j.get("workplace"), loc)
+        if mode == "unknown" and j.get("telecommuting"):
+            mode = "remote"
+        out.append(RawPosting(
+            ats_job_id=str(j.get("shortcode") or j.get("code") or j.get("url")), title=(j.get("title") or "").strip(),
+            location_raw=loc, department=j.get("department") or None, work_mode=mode,
+            employment_type=j.get("employment_type") or None,
+            description=html_to_text(j.get("full_description") or j.get("description") or ""),
+            apply_url=j.get("url") or j.get("shortlink") or j.get("application_url") or "",
+            posted_at=_ts(j.get("published_on") or j.get("created_at")),
+            country_hint=first.get("countryCode") or first.get("country"),
+        ))
+        out[-1].salary = salary_from_text(out[-1].description)
+    return out
+
+
+# --- SmartRecruiters -----------------------------------------------------------
+def smartrecruiters_list_url(token: str, offset: int = 0) -> str:
+    return f"https://api.smartrecruiters.com/v1/companies/{quote(token)}/postings?limit=100&offset={offset}"
+
+
+def smartrecruiters_detail_url(token: str, posting_id: str) -> str:
+    return f"https://api.smartrecruiters.com/v1/companies/{quote(token)}/postings/{quote(posting_id)}"
+
+
+def parse_smartrecruiters(token: str, items: list[dict[str, Any]], details: dict[str, dict[str, Any]]) -> list[RawPosting]:
+    """``items`` from the list endpoint, ``details`` (posting id → detail JSON) for the ones we opened."""
+    out = []
+    for j in items:
+        pid = str(j.get("id") or "")
+        if not pid:
+            continue
+        loc = j.get("location") or {}
+        raw_loc = loc.get("fullLocation") or ", ".join(x for x in (loc.get("city"), loc.get("region"), (loc.get("country") or "").upper()) if x)
+        mode = "remote" if loc.get("remote") else ("hybrid" if loc.get("hybrid") else _mode(raw_loc))
+        d = details.get(pid) or {}
+        sections = ((d.get("jobAd") or {}).get("sections") or {})
+        parts = []
+        for key in ("jobDescription", "qualifications", "additionalInformation", "companyDescription"):
+            sec = sections.get(key) or {}
+            if sec.get("text"):
+                parts.append(f"{sec.get('title') or ''}\n{html_to_text(sec['text'])}".strip())
+        out.append(RawPosting(
+            ats_job_id=pid, title=(j.get("name") or "").strip(), location_raw=raw_loc,
+            department=(j.get("department") or {}).get("label"), work_mode=mode,
+            employment_type=(j.get("typeOfEmployment") or {}).get("label"),
+            description="\n\n".join(parts),
+            apply_url=d.get("postingUrl") or d.get("applyUrl") or f"https://jobs.smartrecruiters.com/{token}/{pid}",
+            posted_at=_ts(j.get("releasedDate")), country_hint=loc.get("country"),
+        ))
+        out[-1].salary = salary_from_text(out[-1].description)
+    return out
+
+
+# --- Recruitee -----------------------------------------------------------------
+def recruitee_url(token: str) -> str:
+    return f"https://{quote(token)}.recruitee.com/api/offers/"
+
+
+def _recruitee_ts(value: Any) -> datetime | None:
+    if isinstance(value, str) and value.endswith(" UTC"):
+        value = value[:-4].replace(" ", "T") + "+00:00"
+    return _ts(value)
+
+
+def parse_recruitee(data: dict[str, Any]) -> list[RawPosting]:
+    out = []
+    for j in data.get("offers", []):
+        loc = j.get("location") or ", ".join(x for x in (j.get("city"), j.get("country")) if x)
+        mode = "remote" if j.get("remote") else ("hybrid" if j.get("hybrid") else _mode(loc))
+        desc = "\n\n".join(x for x in (html_to_text(j.get("description") or ""), html_to_text(j.get("requirements") or "")) if x)
+        sal = j.get("salary") or {}
+        salary = None
+        if isinstance(sal, dict) and (sal.get("min") or sal.get("max")):
+            try:
+                salary = SalaryRange(min=float(sal["min"]) if sal.get("min") else None,
+                                     max=float(sal["max"]) if sal.get("max") else None,
+                                     currency=sal.get("currency"), period=period_from(sal.get("period")))
+            except (TypeError, ValueError):
+                salary = None
+        out.append(RawPosting(
+            ats_job_id=str(j.get("id") or j.get("slug")), title=(j.get("title") or "").strip(), location_raw=loc or "",
+            department=j.get("department"), work_mode=mode, employment_type=j.get("employment_type_code"),
+            description=desc, apply_url=j.get("careers_url") or j.get("careers_apply_url") or "",
+            posted_at=_recruitee_ts(j.get("published_at") or j.get("created_at")),
+            country_hint=j.get("country_code"), salary=salary,
+        ))
+        if out[-1].salary is None:
+            out[-1].salary = salary_from_text(desc)
+    return out
+
+
+# --- Personio (XML feed) -------------------------------------------------------
+def personio_url(token: str) -> str:
+    return f"https://{quote(token)}.jobs.personio.de/xml?language=en"
+
+
+def parse_personio(token: str, xml_text: str) -> list[RawPosting]:
+    import xml.etree.ElementTree as ET  # expat: no external entities, guarded against entity expansion
+
+    root = ET.fromstring(xml_text.encode("utf-8"))
+    out = []
+    for pos in root.iter("position"):
+        def t(tag: str) -> str:
+            el = pos.find(tag)
+            return (el.text or "").strip() if el is not None and el.text else ""
+        pid = t("id")
+        if not pid:
+            continue
+        offices = [t("office")] + [(o.text or "").strip() for o in pos.findall("additionalOffices/office") if o.text]
+        loc = " / ".join(o for o in offices if o)
+        parts = []
+        for jd in pos.findall("jobDescriptions/jobDescription"):
+            name = (jd.findtext("name") or "").strip()
+            value = html_to_text(jd.findtext("value") or "")
+            if value:
+                parts.append(f"{name}\n{value}".strip())
+        out.append(RawPosting(
+            ats_job_id=pid, title=t("name"), location_raw=loc, department=t("department") or None,
+            work_mode=_mode(loc, t("name")), employment_type=t("employmentType") or t("schedule") or None,
+            description="\n\n".join(parts), apply_url=f"https://{token}.jobs.personio.de/job/{pid}",
+            posted_at=_ts(t("createdAt")),
+        ))
+        out[-1].salary = salary_from_text(out[-1].description)
     return out
 
 

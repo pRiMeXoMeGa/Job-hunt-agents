@@ -228,7 +228,7 @@ def test_job_card_shows_posted_date_and_salary():
     assert "🗓 Posted 2 days ago" in job_details(job, m, now).text
     no_info = job.model_copy(update={"salary": None, "posted_at": None})
     card2 = job_card(no_info, m, now).text
-    assert "Posting date not given" in card2 and "💰" not in card2
+    assert "First seen today (no date on the site)" in card2 and "💰" not in card2
     assert posted_label(now - timedelta(hours=1), now) == "Posted today"
     assert posted_label(datetime(2026, 11, 30, 21, 0, tzinfo=timezone.utc), now) == "Posted today"  # 01:00 Dubai, Dec 1
     assert posted_label(now - timedelta(days=1), now) == "Posted yesterday"
